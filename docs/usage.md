@@ -53,7 +53,7 @@ curl -sS -m 10 -o /dev/null -w '%{http_code}\n' https://example.com
 
 | Symptom | Likely cause |
 | --- | --- |
-| `crun-krun is not installed` | `rpm -q crun-krun`; install it ([setup.md](setup.md)) |
+| `krun is not available` | podman's runtime lacks libkrun support, or libkrun is not installed ([setup.md](setup.md)) |
 | `CONNECT tunnel failed, response 403` for a host you need | not on the allowlist: find it as `"action":"reject"` in `podman logs agent-sandbox-proxy`, add it to `EXTRA_DOMAINS` |
 | `push-signed` or `git push` gets 401 or 403 | the token is not swapped, or the App has no write access to the repository ([github-app.md](github-app.md)) |
 | `UnknownIssuer` or `self-signed certificate` | a tool ignores the CA bundle the entrypoint sets up; a start-up warning says if the CA file is missing |

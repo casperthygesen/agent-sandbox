@@ -19,10 +19,18 @@ die() {
 
 need() { command -v "$1" >/dev/null || die "$1 is not installed"; }
 
+# krun needs two things: podman's runtime built with libkrun support, and libkrun itself, which the runtime loads when it runs.
+has_krun() {
+    local runtime
+    runtime="$(podman info --format '{{.Host.OCIRuntime.Path}}' 2>/dev/null)" || return 1
+    [[ -n "$runtime" && "$("$runtime" --version 2>&1)" == *"+LIBKRUN"* ]] || return 1
+    [[ "$(PATH="$PATH:/sbin:/usr/sbin" ldconfig -p 2>/dev/null)" == *"libkrun.so"* ]]
+}
+
 check_host() {
     need podman
     [[ -e /dev/kvm ]] || die "/dev/kvm is missing: microVMs need KVM"
-    rpm -q crun-krun >/dev/null 2>&1 || die "crun-krun is not installed (dnf install crun-krun)"
+    has_krun || die "krun is not available: podman's runtime needs libkrun support and libkrun must be installed (docs/setup.md)"
 }
 
 HOST_UID="$(id -u)"

@@ -11,7 +11,7 @@ your GitHub credentials. Based on
 
 ## Quick start
 
-On Fedora with KVM, after installing the packages in [docs/setup.md](docs/setup.md):
+On a machine with KVM and a krun-capable podman (Fedora packages it; see [docs/setup.md](docs/setup.md) for other distributions):
 
 ```bash
 git clone https://github.com/casperthygesen/agent-sandbox ~/src/agent-sandbox

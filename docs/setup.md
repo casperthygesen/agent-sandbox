@@ -4,14 +4,36 @@ Once per machine, then once per project.
 
 ## On the machine
 
-You need Fedora on hardware with KVM (`ls /dev/kvm`), rootless podman, and libkrun 1.8 or newer (`rpm -q libkrun` after the
-install below).
+You need:
+
+- hardware with KVM (`ls /dev/kvm`);
+- rootless podman with the netavark network backend (`podman info --format '{{.Host.NetworkBackend}}'` prints `netavark`);
+- **krun**: podman's runtime (crun) built with libkrun support, and libkrun 1.8 or newer.
+  `agent-sandbox` checks the last point itself; by hand, `crun --version | grep LIBKRUN` must match and `ldconfig -p | grep libkrun.so`
+  must list the library.
+
+The other tools are `jq`, `git`, `curl`, `openssl` and, for the workflow in [usage.md](usage.md), `tmux`.
+
+### Fedora
 
 ```bash
 sudo dnf install podman crun-krun jq git curl openssl tmux
 ```
 
-Install the tool:
+Fedora's crun is built with libkrun, and `crun-krun` installs the library.
+
+### Debian and Ubuntu
+
+The ordinary tools install with `sudo apt install podman jq git curl openssl tmux`. Debian does not package krun, so you provide it:
+
+- Debian's `crun` is built without libkrun support.
+- `libkrun` is only in Debian unstable, and `libkrunfw` only in testing and unstable.
+- Ubuntu takes most of its packages from Debian; `apt-cache policy libkrun1` shows whether your release has the library.
+
+Build crun with libkrun support (`./configure --with-libkrun`, which needs the libkrun headers) against libkrun and libkrunfw from
+unstable or built from source. `agent-sandbox build` runs the krun check.
+
+### Install the tool
 
 ```bash
 git clone https://github.com/casperthygesen/agent-sandbox ~/src/agent-sandbox
