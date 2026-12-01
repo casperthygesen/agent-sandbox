@@ -1,0 +1,54 @@
+{
+  "permissions": {
+    "defaultMode": "bypassPermissions"
+  },
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "allowUnsandboxedCommands": false,
+    "autoAllowBashIfSandboxed": true,
+    "filesystem": {
+      "allowWrite": [
+        "/app",
+        "/tmp",
+        "/mise",
+        "~/.cache",
+        "~/.local",
+        "~/.npm"
+      ],
+      "denyRead": [
+        "~/.claude/.credentials.json"
+      ],
+      "denyWrite": [
+        "/app/.git/hooks"
+      ]
+    },
+    "network": {
+      "allowManagedDomainsOnly": true,
+      "allowedDomains": [
+        "api.anthropic.com",
+        "*.anthropic.com",
+        "claude.ai",
+        "*.claude.ai",
+        "*.claude.com",
+        "github.com",
+        "*.github.com",
+        "*.githubusercontent.com",
+        "ghcr.io",
+        "mise.jdx.dev",
+        "mise-versions.jdx.dev",
+        "pypi.org",
+        "files.pythonhosted.org",
+        "registry.npmjs.org",
+        "*.npmjs.org"
+      ]
+    }
+  },
+  "env": {
+    "HTTPS_PROXY": "http://127.0.0.1:8080",
+    "HTTP_PROXY": "http://127.0.0.1:8080",
+    "NO_PROXY": "localhost,127.0.0.1,.anthropic.com,.claude.ai,.claude.com",
+    "DISABLE_AUTOUPDATER": "1",
+    "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"
+  }
+}

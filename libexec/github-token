@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Mint a short-lived GitHub App installation token from a sops-encrypted Kubernetes-style Secret and keep it fresh, for the
+# iron-proxy sidecar (it re-reads the file). The token never enters the sandbox, only the proxy sees it.
+#   github-token <out-file> <sops-file> <repos> [once]
+# <sops-file> holds data.app-id, data.installation-id and data.private-key.pem (base64, as in a k8s Secret). <repos> is a
+# comma-separated list of repositories of the installation the token is limited to. Refreshes every 30 minutes (a token
+# lasts 1h), or once with `once`.
+set -euo pipefail
+
+out="${1:?usage: github-token <out-file> <sops-file> <repos> [once]}"
+secret="${2:?missing sops file}"
+repos="${3:?missing repos}"
+mode="${4:-loop}"
+
+b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+field() { sops -d --extract "[\"data\"][\"$1\"]" "$secret" | base64 -d; }
+
+mint() {
+    local app_id install_id key now jwt body token tmp
+    app_id="$(field app-id)"
+    install_id="$(field installation-id)"
+    key="$(mktemp)"
+    trap 'rm -f "$key"' RETURN
+    field private-key.pem >"$key"
+    now="$(date +%s)"
+    body="$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "$app_id" | b64url)"
+    jwt="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url).${body}"
+    jwt="${jwt}.$(printf '%s' "$jwt" | openssl dgst -sha256 -sign "$key" | b64url)"
+    token="$(curl -fsS -X POST \
+        -H "Authorization: Bearer ${jwt}" -H "Accept: application/vnd.github+json" \
+        -d "$(jq -cn --arg r "$repos" '{repositories: ($r | split(","))}')" \
+        "https://api.github.com/app/installations/${install_id}/access_tokens" | jq -er .token)"
+    tmp="$(mktemp "${out}.XXXXXX")"
+    printf '%s' "$token" >"$tmp"
+    chmod 0644 "$tmp" # the proxy container's user must read it; the directory is private to you
+    mv "$tmp" "$out"
+}
+
+mkdir -p "$(dirname "$out")"
+mint
+[[ "$mode" == "once" ]] && exit 0
+while sleep 1800; do
+    mint || echo "github-token: refresh failed, keeping the old token" >&2
+done

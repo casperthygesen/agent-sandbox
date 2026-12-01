@@ -1,0 +1,40 @@
+---
+# Secret injection only: the sandbox reaches the proxy through HTTPS_PROXY (CONNECT), no DNS or firewall redirection.
+# Egress limits are Claude Code's own sandbox settings, not this proxy, so there is no allowlist transform.
+dns:
+  enabled: false
+proxy:
+  http_listen: "127.0.0.1:8081"
+  https_listen: "127.0.0.1:8443"
+  tunnel_listen: "127.0.0.1:8080"
+metrics:
+  listen: "127.0.0.1:19090" # the default is :9090 on every address, and this container uses the host network
+tls:
+  mode: mitm
+  ca_cert: /ca/ca.crt
+  ca_key: /ca/ca.key
+transforms:
+  # The sandbox sends the placeholder "proxy-gh-token" (gh and git via the gh credential helper); the proxy swaps in the
+  # installation token that sandbox/github-token refreshes. A request without the placeholder passes unchanged.
+  - name: secrets
+    config:
+      secrets:
+        - source:
+            type: file
+            path: /run/tg-sandbox/github-token
+            ttl: 1m
+          replace:
+            proxy_value: proxy-gh-token
+            match_headers:
+              - Authorization
+          rules:
+            - host: api.github.com
+              require_tls: true
+            - host: uploads.github.com
+              require_tls: true
+            - host: github.com
+              require_tls: true
+            - host: gist.github.com
+              require_tls: true
+log:
+  level: info

@@ -1,0 +1,65 @@
+---
+# Two services: the agent microVM (podman --runtime=krun) and the iron-proxy sidecar that holds the GitHub token.
+# bin/agent-sandbox exports the AGENT_SANDBOX_* and HOST_* variables and keeps the token fresh.
+services:
+  proxy:
+    build:
+      context: ./proxy
+    # Host network: the proxy listens on 127.0.0.1:8080 and the microVM reaches it there (TSI shares the host network).
+    # So only one sandbox runs at a time.
+    network_mode: host
+    # keep-id and your UID let it read the 0600 CA key; nothing else of yours is mounted.
+    user: "${HOST_UID}:${HOST_GID}"
+    userns_mode: keep-id
+    volumes:
+      - ${AGENT_SANDBOX_CA_DIR}:/ca:ro,z
+      - ${AGENT_SANDBOX_TOKEN_DIR}:/run/tg-sandbox:ro,z
+
+  agent:
+    depends_on:
+      - proxy
+    annotations:
+      run.oci.handler: krun
+      krun.ram_mib: "4096"
+      krun.cpus: "4"
+    user: "${HOST_UID}:${HOST_GID}"
+    userns_mode: keep-id
+    build:
+      context: ./image
+      args:
+        HOST_UID: "${HOST_UID}"
+        HOST_GID: "${HOST_GID}"
+    volumes:
+      # the project, read-write; nothing else from the host is mounted
+      - ${AGENT_SANDBOX_PROJECT}:/app:U,z
+      # tool cache and Claude login are shared by all projects; the login is the sandbox's own, not your host ~/.claude
+      - agent-sandbox-mise:/mise:U,z
+      - agent-sandbox-claude:/home/appuser/.claude:U,z
+      # generated for this run from defaults/ and the project's .agent-sandbox/ config; read-only, so the agent cannot edit them
+      - ${AGENT_SANDBOX_RUN_DIR}/managed-settings.json:/etc/claude-code/managed-settings.json:ro,z
+      - ${AGENT_SANDBOX_RUN_DIR}/CLAUDE.md:/etc/claude-code/CLAUDE.md:ro,z
+      # the proxy's CA certificate (not its key), so the sandbox trusts the re-signed GitHub connections
+      - ${AGENT_SANDBOX_CA_DIR}/ca.crt:/etc/pki/ca-trust/source/anchors/iron-proxy.crt:ro,z
+    environment:
+      HTTPS_PROXY: http://127.0.0.1:8080
+      HTTP_PROXY: http://127.0.0.1:8080
+      https_proxy: http://127.0.0.1:8080
+      http_proxy: http://127.0.0.1:8080
+      # Only GitHub needs the proxy; Claude's own traffic skips it so it is not re-signed.
+      NO_PROXY: localhost,127.0.0.1,.anthropic.com,.claude.ai,.claude.com
+      no_proxy: localhost,127.0.0.1,.anthropic.com,.claude.ai,.claude.com
+      NODE_EXTRA_CA_CERTS: /etc/pki/ca-trust/source/anchors/iron-proxy.crt
+      # A placeholder: the proxy swaps in the real token. gh uses it directly and git through gh's credential helper.
+      GH_TOKEN: proxy-gh-token
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: credential.https://github.com.helper
+      GIT_CONFIG_VALUE_0: "!gh auth git-credential"
+    working_dir: /app
+    stdin_open: true
+    tty: true
+
+volumes:
+  agent-sandbox-mise:
+    external: true
+  agent-sandbox-claude:
+    external: true
