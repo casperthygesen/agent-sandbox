@@ -19,8 +19,9 @@ else
 fi
 if [[ -f mise.toml ]]; then
     mise trust --quiet mise.toml
-    # bounded, so a stuck download (proxy, network) gives you a shell to debug in instead of hanging here
-    echo "Installing the project tools with mise (up to 120s)..."
-    timeout 120 mise install --quiet || echo "warning: mise install failed or timed out; continuing without all project tools (run 'mise install' to retry)" >&2
+    # Bounded, so a stuck download gives you a shell to debug in. The first run downloads every tool (minutes); they are cached in
+    # a volume, so later runs are instant, and an interrupted install resumes where it stopped. Progress is shown, not hidden.
+    echo "Installing the project tools with mise (first run: a few minutes, up to 10)..."
+    timeout 600 mise install || echo "warning: mise install failed or timed out; continuing without all project tools (run 'mise install' to resume)" >&2
 fi
 exec "$@"
