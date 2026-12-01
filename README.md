@@ -21,11 +21,11 @@ Add `.agent-sandbox/config.env` to the repository (use a normal clone, not a `gi
 
 ```bash
 # sops-encrypted YAML with the GitHub App under data: app-id, installation-id and private-key.pem (values base64)
-GITHUB_APP_SOPS=k8s/apps/claude-system/claude-github-app.enc.yaml
+GITHUB_APP_SOPS=secrets/github-app.enc.yaml
 # repositories the minted token is limited to (default: the repository's directory name)
-GITHUB_REPOS=talos-gitops
+GITHUB_REPOS=my-repo
 # extra hosts Claude's sandbox may reach, on top of defaults/managed-settings.json
-EXTRA_DOMAINS="dl.k8s.io get.helm.sh *.fluxcd.io"
+EXTRA_DOMAINS="downloads.example.org *.docs.example.com"
 ```
 
 and optionally `.agent-sandbox/CLAUDE.md` with notes for Claude about the project. Then:
