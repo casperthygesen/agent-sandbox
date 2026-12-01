@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Mint a short-lived GitHub App installation token from a sops-encrypted Kubernetes-style Secret and keep it fresh, for the
+# Mint a short-lived GitHub App installation token from a sops-encrypted YAML file and keep it fresh, for the
 # iron-proxy sidecar (it re-reads the file). The token never enters the sandbox, only the proxy sees it.
 #   github-token <out-file> <sops-file> <repos> [once]
-# <sops-file> holds data.app-id, data.installation-id and data.private-key.pem (base64, as in a k8s Secret). <repos> is a
+# <sops-file> holds data.app-id, data.installation-id and data.private-key.pem (base64 values). <repos> is a
 # comma-separated list of repositories of the installation the token is limited to. Refreshes every 30 minutes (a token
 # lasts 1h), or once with `once`.
 set -euo pipefail

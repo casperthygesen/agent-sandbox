@@ -20,7 +20,7 @@ ln -s ~/src/agent-sandbox/bin/agent-sandbox ~/.local/bin/agent-sandbox
 Add `.agent-sandbox/config.env` to the repository (use a normal clone, not a `git worktree`):
 
 ```bash
-# Kubernetes-style Secret, sops-encrypted, with data.app-id, data.installation-id and data.private-key.pem
+# sops-encrypted YAML with the GitHub App under data: app-id, installation-id and private-key.pem (values base64)
 GITHUB_APP_SOPS=k8s/apps/claude-system/claude-github-app.enc.yaml
 # repositories the minted token is limited to (default: the repository's directory name)
 GITHUB_REPOS=talos-gitops
