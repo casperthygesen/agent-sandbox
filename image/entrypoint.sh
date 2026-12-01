@@ -13,6 +13,8 @@ fi
 echo "Sandbox: $(id -un) in $(pwd), kernel $(uname -r)"
 if [[ -f mise.toml ]]; then
     mise trust --quiet mise.toml
-    mise install --quiet || echo "warning: mise install failed (network allowlist?), continuing without project tools" >&2
+    # bounded, so a stuck download (proxy, network) gives you a shell to debug in instead of hanging here
+    echo "Installing the project tools with mise (up to 120s)..."
+    timeout 120 mise install --quiet || echo "warning: mise install failed or timed out; continuing without all project tools (run 'mise install' to retry)" >&2
 fi
 exec "$@"
