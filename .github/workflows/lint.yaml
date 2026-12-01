@@ -1,0 +1,36 @@
+---
+name: lint
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: lint-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install tools
+        uses: jdx/mise-action@3277a0f272901982804abc53abd93520db809be4 # v5.4.0
+      - name: shellcheck
+        run: shellcheck bin/agent-sandbox libexec/github-token image/entrypoint.sh tests/*.sh
+      - name: shfmt
+        run: shfmt -d -i 4 bin/agent-sandbox libexec/github-token image/entrypoint.sh tests/*.sh
+      - name: hadolint
+        run: hadolint --config .hadolint.yaml image/Dockerfile proxy/Dockerfile
+      - name: yamllint
+        run: yamllint --strict -c .yamllint.yaml compose.yaml proxy .github
+      - name: actionlint
+        run: actionlint
+      - name: JSON
+        run: jq -e . defaults/managed-settings.json
+      - name: Launcher tests
+        run: bash tests/launcher-test.sh
