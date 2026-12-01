@@ -36,3 +36,4 @@ jobs:
         run: |
           bash tests/launcher-test.sh
           bash tests/entrypoint-test.sh
+          bash tests/github-token-test.sh

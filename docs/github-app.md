@@ -24,20 +24,36 @@ is downloaded.
 On the App's page, *Install App*, then *Only select repositories* and pick the ones Claude will work on. Afterwards the address bar
 reads `https://github.com/settings/installations/<number>`: that number is the **installation ID**.
 
-## 3. Make an age key
+## 3. Give the sandbox the credentials
 
-`sops` encrypts the secret with an age key that stays on your machine (the default place `sops` looks):
+Put the three values in a directory on your machine, named after the repository's directory:
+
+```bash
+d=~/.local/share/agent-sandbox/github-app/my-repo
+mkdir -p "$d" && chmod 700 "$d"
+printf '%s' 123456 > "$d/app-id"
+printf '%s' 7654321 > "$d/installation-id"
+install -m 600 ~/Downloads/your-app.private-key.pem "$d/private-key.pem"
+```
+
+That is all; `agent-sandbox` finds the directory by the repository's name. The directory is never mounted into the VM. The private key
+is stored unencrypted and readable only by you, as an SSH key is; delete the downloaded `.pem`.
+
+## Limiting and rotating
+
+- The token only reaches `GITHUB_REPOS`, and only what the App's permissions allow. Install the App on fewer repositories to narrow it.
+- To rotate, generate a new private key on the App page, replace `private-key.pem` and delete the old key there.
+- A `401` or `403` from `push-signed` or `git push` means the token was not swapped in or the App lacks write access to that repository.
+
+## Side note: keep the credentials encrypted with sops
+
+If you would rather have the credentials encrypted at rest, or versioned with the project, [`sops`](https://github.com/getsops/sops)
+with an [age](https://github.com/FiloSottile/age) key works too. `age` is in the Fedora repositories; `sops` is not, so take the
+release binary from its [release page](https://github.com/getsops/sops/releases) and check its checksum.
 
 ```bash
 mkdir -p ~/.config/sops/age
-age-keygen -o ~/.config/sops/age/keys.txt
-```
-
-## 4. Create the encrypted secret
-
-In the repository, with your three values. Do not commit the file before the last command has encrypted it:
-
-```bash
+age-keygen -o ~/.config/sops/age/keys.txt        # sops looks for the key here
 mkdir -p secrets
 cat > secrets/github-app.enc.yaml <<EOF
 data:
@@ -48,17 +64,10 @@ EOF
 sops --encrypt --age "$(age-keygen -y ~/.config/sops/age/keys.txt)" --in-place secrets/github-app.enc.yaml
 ```
 
-Check that it decrypts; this prints the App ID:
+Do not commit the file before that last command has run. Check that it decrypts (this prints the App ID), then set
+`GITHUB_APP_SOPS=secrets/github-app.enc.yaml` in `.agent-sandbox/config.env`; it takes precedence over the directory above. The file
+must be inside the repository, and can be committed or kept out of git with `.git/info/exclude`.
 
 ```bash
 sops --decrypt --extract '["data"]["app-id"]' secrets/github-app.enc.yaml | base64 -d
 ```
-
-Delete the downloaded `.pem`. The encrypted file can be committed, or kept out of git with `.git/info/exclude`: either way it is only
-useful with your age key. Point `GITHUB_APP_SOPS` at it in `.agent-sandbox/config.env` ([setup.md](setup.md)).
-
-## Limiting and rotating
-
-- The token only reaches `GITHUB_REPOS`, and only what the App's permissions allow. Install the App on fewer repositories to narrow it.
-- To rotate, generate a new private key on the App page, rebuild the file from step 4 and delete the old key there.
-- A `401` or `403` from `push-signed` or `git push` means the token was not swapped in or the App lacks write access to that repository.

@@ -1,17 +1,22 @@
 #!/usr/bin/env bash
 # Mint a GitHub App installation token limited to <repos> (comma-separated) and refresh it every 30 minutes (it lasts 1h),
 # or once with `once`. The proxy re-reads <out-file>; the token never enters the sandbox.
-#   github-token <out-file> <sops-file> <repos> [once]
-# <sops-file> holds data.app-id, data.installation-id and data.private-key.pem (base64 values).
+#   github-token <out-file> <source> <repos> [once]
+# <source> is a directory with the files app-id, installation-id and private-key.pem, or a sops-encrypted YAML file whose data
+# holds the same three values, base64-encoded.
 set -euo pipefail
 
-out="${1:?usage: github-token <out-file> <sops-file> <repos> [once]}"
-secret="${2:?missing sops file}"
+out="${1:?usage: github-token <out-file> <source> <repos> [once]}"
+secret="${2:?missing source}"
 repos="${3:?missing repos}"
 mode="${4:-loop}"
 
 b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
-field() { sops -d --extract "[\"data\"][\"$1\"]" "$secret" | base64 -d; }
+if [[ -d "$secret" ]]; then
+    field() { cat "$secret/$1"; }
+else
+    field() { sops -d --extract "[\"data\"][\"$1\"]" "$secret" | base64 -d; }
+fi
 
 mint() {
     local app_id install_id key now jwt body token tmp

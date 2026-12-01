@@ -8,15 +8,7 @@ You need Fedora on hardware with KVM (`ls /dev/kvm`), rootless podman, and libkr
 install below).
 
 ```bash
-sudo dnf install podman-compose crun-krun age jq git curl openssl tmux
-```
-
-`sops` is not in the Fedora repositories. Download the release binary and check it against the checksums on the
-[release page](https://github.com/getsops/sops/releases):
-
-```bash
-curl -fsSL -o ~/.local/bin/sops https://github.com/getsops/sops/releases/download/v3.13.3/sops-v3.13.3.linux.amd64
-chmod +x ~/.local/bin/sops
+sudo dnf install podman-compose crun-krun jq git curl openssl tmux
 ```
 
 Install the tool:
@@ -28,21 +20,21 @@ ln -s ~/src/agent-sandbox/bin/agent-sandbox ~/.local/bin/agent-sandbox
 
 ## For each project
 
-1. **Create the GitHub App and its encrypted secret.** The sandbox never holds your GitHub credentials; it uses a token minted from an
-   App that you own. Follow [github-app.md](github-app.md) if you do not have one yet.
-2. **Add `.agent-sandbox/config.env`** to the repository (a normal clone, not a `git worktree`):
+1. **Create a GitHub App and give the sandbox its credentials.** The sandbox never holds your GitHub credentials; it uses a token
+   minted from an App that you own. [github-app.md](github-app.md) walks through it for a first-time user.
+2. **Add `.agent-sandbox/config.env`** to the repository (a normal clone, not a `git worktree`). Every key is optional, but the file
+   must exist:
 
    ```bash
-   # sops-encrypted YAML with the GitHub App, see github-app.md
-   GITHUB_APP_SOPS=secrets/github-app.enc.yaml
    # repositories the minted token is limited to (default: the repository's directory name)
    GITHUB_REPOS=my-repo
    # hosts to allow on top of defaults/managed-settings.json; "*.example.com" covers example.com too
    EXTRA_DOMAINS="downloads.example.org *.docs.example.com"
+   # only if the GitHub App credentials are a sops-encrypted file inside the repository (a side note in github-app.md)
+   # GITHUB_APP_SOPS=secrets/github-app.enc.yaml
    ```
 
-   Only `GITHUB_APP_SOPS` is required, and the file must be inside the repository (it can stay untracked). An optional
-   `.agent-sandbox/CLAUDE.md` adds project notes to the briefing Claude gets.
+   An optional `.agent-sandbox/CLAUDE.md` adds project notes to the briefing Claude gets.
 3. **Start it** from the repository:
 
    ```bash

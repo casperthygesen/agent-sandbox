@@ -38,7 +38,7 @@ The agent can write `.agent-sandbox/`, so the launcher reads only the three keys
   `core.sshCommand` entry would run on the host the next time you use git there. Check `git config --local --list` after a session.
 - `git push` still works and leaves commits unsigned; only the briefing steers Claude to `push-signed`. To enforce signatures, add a
   "Require signed commits" rule for the branches in GitHub.
-- The VM has no age key, and no kubeconfig unless you provide one ([kubectl.md](kubectl.md)).
+- The VM has no GitHub App credentials, and no kubeconfig unless you provide one ([kubectl.md](kubectl.md)).
 - The proxy re-signs HTTPS, so a tool must trust its CA. The entrypoint sets `SSL_CERT_FILE`, `GIT_SSL_CAINFO` and
   `NODE_EXTRA_CA_CERTS`; a tool with its own CA setting (Python's `requests`, `pip`) needs its variable added.
 - A microVM is not a perfect boundary, see the [libkrun security model](https://github.com/containers/libkrun/discussions/538).

@@ -84,7 +84,18 @@ expect "path traversal is rejected" "bad GITHUB_APP_SOPS"
 config 'FOO=bar\n'
 expect "unknown keys are rejected" "unknown key FOO"
 config 'GITHUB_REPOS=a\n'
-expect "GITHUB_APP_SOPS is required" "needs GITHUB_APP_SOPS"
+expect "credentials are required" "no GitHub App credentials"
+apps="$tmp/data/agent-sandbox/github-app/proj"
+mkdir -p "$apps"
+printf 123456 >"$apps/app-id"
+expect "a credentials directory missing a file is rejected" "missing $apps/installation-id"
+printf 7654321 >"$apps/installation-id"
+printf key >"$apps/private-key.pem"
+trust
+expect "plain credential files are used when no sops file is set" "app:      $apps"
+config 'GITHUB_APP_SOPS=secrets/app.enc.yaml\n'
+trust
+expect "a sops file named in config.env takes precedence" "app:      $proj/secrets/app.enc.yaml"
 ln -s /etc/hostname "$proj/secrets/link.yaml"
 config 'GITHUB_APP_SOPS=secrets/link.yaml\n'
 trust
