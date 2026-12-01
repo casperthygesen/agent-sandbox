@@ -1,20 +1,8 @@
-# Normalize line endings; scripts and container files must stay LF (they run in Linux containers).
+# The scripts, container files and configs run in Linux containers: keep LF.
 * text=auto
 *.sh text eol=lf
 bin/* text eol=lf
 libexec/* text eol=lf
-image/entrypoint.sh text eol=lf
 Dockerfile text eol=lf
 *.json text eol=lf
-*.yml text eol=lf
 *.yaml text eol=lf
-.env* text eol=lf
-
-# Keep GitHub language statistics on the config, not on generated files.
-*.yml linguist-detectable=true
-*.yml linguist-language=YAML
-*.yaml linguist-detectable=true
-*.yaml linguist-language=YAML
-*.json linguist-detectable=true
-*.json linguist-documentation=false
-*.json linguist-language=JSON

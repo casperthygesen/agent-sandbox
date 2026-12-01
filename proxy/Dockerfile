@@ -1,5 +1,5 @@
-# iron-proxy (https://github.com/paradigmxyz/iron-proxy) as a rootless sidecar: swaps the sandbox's placeholder GitHub
-# token for a real one. No public image exists, so the checksum-verified release binary is installed here.
+# iron-proxy: the sandbox's only way out. No public image exists, so the checksum-verified release binary is installed here.
+# The config is generated per run and mounted.
 FROM mirror.gcr.io/library/alpine:3.24
 # renovate: datasource=github-releases depName=paradigmxyz/iron-proxy
 ARG IRON_PROXY_VERSION=0.61.0
@@ -15,4 +15,4 @@ RUN apk add --no-cache curl ca-certificates \
  && rm -f "${tarball}" iron-proxy
 USER 65534:65534
 ENTRYPOINT ["/usr/local/bin/iron-proxy"]
-CMD ["-config", "/etc/iron-proxy/config.yaml"]
+CMD ["-config", "/etc/iron-proxy/config.json"]

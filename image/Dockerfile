@@ -1,19 +1,17 @@
-# Agent sandbox image: Claude Code in a libkrun microVM (podman --runtime=krun), see the repo README.
-# Project CLI tools are not baked in: the entrypoint runs `mise install` against the project's mise.toml into a cached
-# volume. The managed settings and the briefing are mounted at run time (see bin/agent-sandbox), not baked in.
+# Claude Code in a libkrun microVM. Project tools come from the project's mise.toml at first start; the managed settings and
+# the briefing are mounted at run time.
 FROM quay.io/fedora/fedora:45
 
 ARG HOST_UID=1000
 ARG HOST_GID=1000
 
-# Pinning dnf package versions would break on every Fedora update; the base image tag is the pin.
 # hadolint ignore=DL3041
 RUN dnf install -y --setopt=install_weak_deps=False \
       bash git-core gh jq make ripgrep curl tar gzip unzip which procps-ng tmux openssh-clients util-linux shadow-utils \
       python3 python3-pip pipx nodejs bubblewrap socat \
  && dnf clean all
 
-# microVMs always boot as root and ignore USER, so the unprivileged user is created here and entered by the entrypoint.
+# krun ignores USER and boots as root; the entrypoint switches to this user.
 RUN groupadd -g "${HOST_GID}" appuser \
  && useradd -l -u "${HOST_UID}" -g "${HOST_GID}" -m appuser \
  && mkdir -p /mise /home/appuser/.claude \
@@ -21,7 +19,7 @@ RUN groupadd -g "${HOST_GID}" appuser \
 
 USER appuser
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
-# `agent-sandbox update` sets this to the current time: layers above (packages, user) stay cached, this install is redone.
+# `agent-sandbox update` changes this, which redoes the install below and keeps the layers above cached.
 ARG REFRESH=0
 RUN curl -fsSL https://mise.run | sh \
  && curl -fsSL https://claude.ai/install.sh | bash
