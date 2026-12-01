@@ -153,19 +153,23 @@ parse_config "$cfg_dir/config.env"
 [[ -n "$GITHUB_APP_SOPS" ]] || die "config.env needs GITHUB_APP_SOPS"
 [[ -f "$project/$GITHUB_APP_SOPS" ]] || die "GITHUB_APP_SOPS not found: $project/$GITHUB_APP_SOPS"
 [[ "$(realpath "$project/$GITHUB_APP_SOPS")" == "$project"/* ]] || die "GITHUB_APP_SOPS points outside the repository"
-GITHUB_REPOS="${GITHUB_REPOS:-$(basename "$project")}"
+repo_name="$(basename "$project")"
+GITHUB_REPOS="${GITHUB_REPOS:-$repo_name}"
 
 project_hash="$(printf '%s' "$project" | sha256sum)"
 project_id="${project_hash:0:8}"
 confirm_trust "$cfg_dir" "$state/trust/$project_id" || exit 1
 
-export HOST_UID HOST_GID AGENT_SANDBOX_PROJECT AGENT_SANDBOX_CA_DIR AGENT_SANDBOX_TOKEN_DIR AGENT_SANDBOX_RUN_DIR
+export HOST_UID HOST_GID AGENT_SANDBOX_PROJECT AGENT_SANDBOX_CA_DIR AGENT_SANDBOX_TOKEN_DIR AGENT_SANDBOX_RUN_DIR AGENT_SANDBOX_FILES_DIR
 HOST_UID="$(id -u)"
 HOST_GID="$(id -g)"
 AGENT_SANDBOX_PROJECT="$project"
 AGENT_SANDBOX_CA_DIR="$data/ca"
 AGENT_SANDBOX_TOKEN_DIR="${XDG_RUNTIME_DIR:-/tmp}/agent-sandbox"
 AGENT_SANDBOX_RUN_DIR="${XDG_RUNTIME_DIR:-/tmp}/agent-sandbox-run/$project_id"
+AGENT_SANDBOX_FILES_DIR="$data/files/$repo_name"
+mkdir -p "$AGENT_SANDBOX_FILES_DIR"
+chmod 0700 "$AGENT_SANDBOX_FILES_DIR"
 export COMPOSE_PROJECT_NAME="agent-sandbox"
 compose=(podman-compose -f "$root/compose.yaml")
 
@@ -175,6 +179,7 @@ if [[ "$cmd" == prepare ]]; then
     echo "sops:     $GITHUB_APP_SOPS"
     echo "repos:    $GITHUB_REPOS"
     echo "run dir:  $AGENT_SANDBOX_RUN_DIR"
+    echo "files:    $AGENT_SANDBOX_FILES_DIR"
     exit 0
 fi
 

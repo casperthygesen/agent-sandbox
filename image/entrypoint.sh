@@ -16,6 +16,31 @@ if cat /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem /etc/pki/ca-trust/sourc
 else
     echo "warning: the proxy CA is not mounted at /etc/pki/ca-trust/source/anchors/iron-proxy.crt; HTTPS will not verify" >&2
 fi
+
+# Optional per-project files from the host (README): kubeconfig, git-identity, signing-key.
+files="${AGENT_SANDBOX_FILES:-/etc/agent-sandbox}"
+if [[ -f "$files/kubeconfig" ]]; then
+    export KUBECONFIG="$files/kubeconfig"
+fi
+if [[ -f "$files/git-identity" ]]; then
+    identity="$(<"$files/git-identity")"
+    if [[ "$identity" == *" <"*">" ]]; then
+        name="${identity% <*}"
+        email="${identity#*<}"
+        email="${email%>}"
+        export GIT_AUTHOR_NAME="$name" GIT_COMMITTER_NAME="$name" GIT_AUTHOR_EMAIL="$email" GIT_COMMITTER_EMAIL="$email"
+    else
+        echo "warning: $files/git-identity must read: Name <email>" >&2
+    fi
+fi
+if [[ -f "$files/signing-key" ]]; then
+    # a copy, because ssh-keygen rejects a private key that others can read
+    install -m 0600 "$files/signing-key" /tmp/signing-key
+    git config --global gpg.format ssh
+    git config --global user.signingkey /tmp/signing-key
+    git config --global commit.gpgsign true
+fi
+
 if [[ -f mise.toml ]]; then
     mise trust --quiet mise.toml
     # No time limit: the first run takes minutes, later runs use the cached volume, and an interrupted install resumes.

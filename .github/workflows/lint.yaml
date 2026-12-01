@@ -32,5 +32,7 @@ jobs:
         run: actionlint
       - name: JSON
         run: jq -e . defaults/managed-settings.json proxy/iron-proxy.json
-      - name: Launcher tests
-        run: bash tests/launcher-test.sh
+      - name: Tests
+        run: |
+          bash tests/launcher-test.sh
+          bash tests/entrypoint-test.sh

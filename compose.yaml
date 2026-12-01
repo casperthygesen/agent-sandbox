@@ -45,6 +45,8 @@ services:
       - ${AGENT_SANDBOX_RUN_DIR}/CLAUDE.md:/etc/claude-code/CLAUDE.md:ro,z
       # the CA certificate only, never its key
       - ${AGENT_SANDBOX_CA_DIR}/ca.crt:/etc/pki/ca-trust/source/anchors/iron-proxy.crt:ro,z
+      # optional per-project files you put there: kubeconfig, git-identity, signing-key (see the README)
+      - ${AGENT_SANDBOX_FILES_DIR}:/etc/agent-sandbox:ro,z
     environment:
       HTTPS_PROXY: http://proxy:8080
       HTTP_PROXY: http://proxy:8080
