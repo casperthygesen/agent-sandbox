@@ -3,10 +3,20 @@
 ## Network
 
 The agent sits on an `internal` podman network with no route out. Its only peer is the
-[iron-proxy](https://github.com/paradigmxyz/iron-proxy) container, the only one with outbound access. The proxy allows the hosts in
-`allowedDomains` (the managed settings' plus `EXTRA_DOMAINS`) and rejects everything else, by name or by IP; a rejected host is
-logged in `podman logs agent-sandbox-proxy`. Containing the network this way is deliberate: libkrun's networking (TSI) bypasses
-network namespaces, so bubblewrap and Claude's own network sandbox cannot.
+[iron-proxy](https://github.com/paradigmxyz/iron-proxy) container, the only one with outbound access. The proxy allows the hosts of
+its allowlist (the defaults in `proxy/iron-proxy.json` plus `EXTRA_DOMAINS`) and rejects everything else, by name or by IP; a
+rejected host is logged in `podman logs agent-sandbox-proxy`. Containing the network this way is deliberate: libkrun's networking
+(TSI) bypasses network namespaces, so bubblewrap and Claude's own network sandbox cannot.
+
+The proxy's allowlist is the only one: the managed settings list no domains, so Claude Code's own sandbox follows the permission
+mode (hosts are allowed in `bypassPermissions`, the mode the settings default to) and the proxy decides.
+
+`agent-sandbox allow` and `revoke` rewrite the allowlist in the proxy config, in place because the file is mounted, and then call
+the proxy's management API to reload it. The API listens on the proxy container's loopback, so
+the VM cannot reach it, and its key exists only in the proxy's environment. The launcher calls it through `podman exec`. A reload
+with an invalid config is refused and the running allowlist stays. Hosts added for one run are dropped at the next start; saved
+hosts are kept outside the repository, so the agent cannot edit them. Only the sandbox of the same project can be changed: the
+proxy container is labelled with the project.
 
 ## Token
 

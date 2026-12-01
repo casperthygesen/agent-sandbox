@@ -40,6 +40,20 @@ agent-sandbox update   # pull this tool and refresh the images (new Claude Code,
 agent-sandbox reset    # delete the tool cache and the sandbox's Claude login
 ```
 
+From another terminal on the host, in the project, while the sandbox runs:
+
+```bash
+agent-sandbox pending                 # hosts the proxy refused, most requests first
+agent-sandbox allow example.com       # for this run: the proxy reloads, no restart
+agent-sandbox allow --save example.com  # for every start, kept outside the repository
+agent-sandbox allowed                 # every allowed host and where it comes from
+agent-sandbox revoke example.com      # take it back
+```
+
+`allow` takes names and IPs, and `*.example.com` for every subdomain, which asks for confirmation (`--yes` skips it). Hosts from the
+project's `config.env` and the defaults are changed in those files, not here. Saved hosts are in
+`~/.local/share/agent-sandbox/allow/<repository>`, which the VM cannot see.
+
 ## Check the network
 
 In the VM shell, the first should print an HTTP code and the second fail with `CONNECT tunnel failed, response 403`:

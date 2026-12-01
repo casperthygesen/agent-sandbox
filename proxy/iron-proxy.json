@@ -6,12 +6,35 @@
     "tunnel_listen": "0.0.0.0:8080"
   },
   "metrics": {"listen": "127.0.0.1:19090"},
+  "management": {"listen": "127.0.0.1:9092", "api_key_env": "IRON_MANAGEMENT_API_KEY"},
   "tls": {
     "mode": "mitm",
     "ca_cert": "/ca/ca.crt",
     "ca_key": "/ca/ca.key"
   },
   "transforms": [
+    {
+      "name": "allowlist",
+      "config": {
+        "domains": [
+          "api.anthropic.com",
+          "*.anthropic.com",
+          "claude.ai",
+          "*.claude.ai",
+          "*.claude.com",
+          "github.com",
+          "*.github.com",
+          "*.githubusercontent.com",
+          "ghcr.io",
+          "mise.jdx.dev",
+          "mise-versions.jdx.dev",
+          "pypi.org",
+          "files.pythonhosted.org",
+          "registry.npmjs.org",
+          "*.npmjs.org"
+        ]
+      }
+    },
     {
       "name": "secrets",
       "config": {

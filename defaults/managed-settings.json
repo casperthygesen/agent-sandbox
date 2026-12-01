@@ -22,26 +22,6 @@
       "denyWrite": [
         "/app/.git/hooks"
       ]
-    },
-    "network": {
-      "allowManagedDomainsOnly": true,
-      "allowedDomains": [
-        "api.anthropic.com",
-        "*.anthropic.com",
-        "claude.ai",
-        "*.claude.ai",
-        "*.claude.com",
-        "github.com",
-        "*.github.com",
-        "*.githubusercontent.com",
-        "ghcr.io",
-        "mise.jdx.dev",
-        "mise-versions.jdx.dev",
-        "pypi.org",
-        "files.pythonhosted.org",
-        "registry.npmjs.org",
-        "*.npmjs.org"
-      ]
     }
   },
   "env": {

@@ -50,7 +50,7 @@ ln -s ~/src/agent-sandbox/bin/agent-sandbox ~/.local/bin/agent-sandbox
    ```bash
    # repositories the minted token is limited to (default: the repository's directory name)
    GITHUB_REPOS=my-repo
-   # hosts to allow on top of defaults/managed-settings.json; "*.example.com" covers example.com too
+   # hosts to allow on top of the defaults in proxy/iron-proxy.json; "*.example.com" covers example.com too
    EXTRA_DOMAINS="downloads.example.org *.docs.example.com"
    # only if the GitHub App credentials are a sops-encrypted file inside the repository (a side note in github-app.md)
    # GITHUB_APP_SOPS=secrets/github-app.enc.yaml
