@@ -1,26 +1,7 @@
-# Secrets and key material: the proxy CA and tokens live outside the repo (XDG dirs), never commit any.
+# Key material and tokens live outside the repository (XDG directories); never commit any.
 *.pem
 *.key
 *.crt
-*.p12
 *.token
 .env
 .env.*
-!.env.example
-*.enc.yaml.dec
-*.dec.yaml
-
-# Local scratch and generated run files
-/tmp/
-*.log
-*.orig
-*.rej
-
-# Editors and OS
-.vscode/*
-!.vscode/extensions.json
-.idea/
-*.swp
-*~
-.DS_Store
-Thumbs.db

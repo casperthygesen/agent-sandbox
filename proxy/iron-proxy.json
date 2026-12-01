@@ -1,0 +1,34 @@
+{
+  "dns": {"enabled": false},
+  "proxy": {
+    "http_listen": "127.0.0.1:8081",
+    "https_listen": "127.0.0.1:8443",
+    "tunnel_listen": "0.0.0.0:8080"
+  },
+  "metrics": {"listen": "127.0.0.1:19090"},
+  "tls": {
+    "mode": "mitm",
+    "ca_cert": "/ca/ca.crt",
+    "ca_key": "/ca/ca.key"
+  },
+  "transforms": [
+    {
+      "name": "secrets",
+      "config": {
+        "secrets": [
+          {
+            "source": {"type": "file", "path": "/run/agent-sandbox/github-token", "ttl": "1m"},
+            "replace": {"proxy_value": "proxy-gh-token", "match_headers": ["Authorization"]},
+            "rules": [
+              {"host": "api.github.com", "require_tls": true},
+              {"host": "uploads.github.com", "require_tls": true},
+              {"host": "github.com", "require_tls": true},
+              {"host": "gist.github.com", "require_tls": true}
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "log": {"level": "info"}
+}

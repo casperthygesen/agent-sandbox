@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
-# Mint a short-lived GitHub App installation token from a sops-encrypted Kubernetes-style Secret and keep it fresh, for the
-# iron-proxy sidecar (it re-reads the file). The token never enters the sandbox, only the proxy sees it.
+# Mint a GitHub App installation token limited to <repos> (comma-separated) and refresh it every 30 minutes (it lasts 1h),
+# or once with `once`. The proxy re-reads <out-file>; the token never enters the sandbox.
 #   github-token <out-file> <sops-file> <repos> [once]
-# <sops-file> holds data.app-id, data.installation-id and data.private-key.pem (base64, as in a k8s Secret). <repos> is a
-# comma-separated list of repositories of the installation the token is limited to. Refreshes every 30 minutes (a token
-# lasts 1h), or once with `once`.
+# <sops-file> holds data.app-id, data.installation-id and data.private-key.pem (base64 values).
 set -euo pipefail
 
 out="${1:?usage: github-token <out-file> <sops-file> <repos> [once]}"
@@ -32,7 +30,7 @@ mint() {
         "https://api.github.com/app/installations/${install_id}/access_tokens" | jq -er .token)"
     tmp="$(mktemp "${out}.XXXXXX")"
     printf '%s' "$token" >"$tmp"
-    chmod 0644 "$tmp" # the proxy container's user must read it; the directory is private to you
+    chmod 0644 "$tmp" # the proxy container's user must read it
     mv "$tmp" "$out"
 }
 

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Start a shell in a libkrun microVM with the current git repository mounted. Run `claude` inside it.
-#   agent-sandbox [shell]   build if needed, start the token proxy, open a shell
-#   agent-sandbox build     (re)build the images
-#   agent-sandbox update    pull this tool and refresh the images: new Claude Code, newer base image if there is one
-#   agent-sandbox prepare   check the project config and generate the run files, start nothing (for testing)
-#   agent-sandbox reset     delete the shared tool cache and Claude login volumes
-# Project settings live in <repo>/.agent-sandbox/config.env (see README.md).
+# Open a shell in a libkrun microVM with the current git repository mounted, behind an allowlisting proxy that holds the
+# GitHub token.
+#   agent-sandbox [shell]   build if needed, start the proxy, open a shell
+#   agent-sandbox build     build the images
+#   agent-sandbox update    pull this tool and refresh the images (new Claude Code, newer base image)
+#   agent-sandbox prepare   validate the project config and generate the run files, start nothing
+#   agent-sandbox reset     delete the tool cache and Claude login volumes
 set -euo pipefail
 
 root="$(dirname "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")")"
@@ -25,35 +25,63 @@ check_host() {
     rpm -q crun-krun >/dev/null 2>&1 || die "crun-krun is not installed (dnf install crun-krun)"
 }
 
-# The config sits in the repo, which the agent can write. It is data, never sourced: only these keys, only these characters.
+create_volumes() {
+    podman volume create agent-sandbox-mise >/dev/null 2>&1 || true
+    podman volume create agent-sandbox-claude >/dev/null 2>&1 || true
+}
+
+# True if $1 is not empty and made only of characters matching the bracket expression $2.
+made_of() { [[ -n "$1" && -z "${1//$2/}" ]]; }
+
+# The config is in the repository, which the agent can write: read it as data, never source it.
 GITHUB_APP_SOPS=""
 GITHUB_REPOS=""
 EXTRA_DOMAINS=""
 parse_config() {
-    local file="$1" line key val re='^([A-Z_]+)=(.*)$'
+    local file="$1" line key val word words
     while IFS= read -r line || [[ -n "$line" ]]; do
         [[ -z "${line//[[:space:]]/}" || "$line" == \#* ]] && continue
-        [[ "$line" =~ $re ]] || die "$file: cannot parse line: $line"
-        key="${BASH_REMATCH[1]}"
-        val="${BASH_REMATCH[2]}"
+        key="${line%%=*}"
+        val="${line#*=}"
+        [[ "$key" != "$line" ]] || die "$file: cannot parse line: $line"
         val="${val#\"}"
         val="${val%\"}"
         case "$key" in
-        GITHUB_APP_SOPS) [[ "$val" =~ ^[A-Za-z0-9_./-]+$ && "$val" != /* && "$val" != *..* ]] || die "$file: bad GITHUB_APP_SOPS" ;;
-        GITHUB_REPOS) [[ "$val" =~ ^[A-Za-z0-9_.,-]+$ ]] || die "$file: bad GITHUB_REPOS" ;;
-        EXTRA_DOMAINS) [[ -z "$val" || "$val" =~ ^(\*\.)?[a-z0-9.-]+(\ (\*\.)?[a-z0-9.-]+)*$ ]] || die "$file: bad EXTRA_DOMAINS" ;;
+        GITHUB_APP_SOPS)
+            made_of "$val" '[A-Za-z0-9_./-]' && [[ "$val" != /* && "$val" != *..* ]] || die "$file: bad GITHUB_APP_SOPS"
+            ;;
+        GITHUB_REPOS)
+            made_of "$val" '[A-Za-z0-9_.,-]' || die "$file: bad GITHUB_REPOS"
+            ;;
+        EXTRA_DOMAINS)
+            read -ra words <<<"$val"
+            for word in "${words[@]}"; do
+                word="${word#\*.}"
+                made_of "$word" '[a-z0-9.-]' || die "$file: bad EXTRA_DOMAINS"
+            done
+            ;;
         *) die "$file: unknown key $key" ;;
         esac
         printf -v "$key" '%s' "$val"
     done <"$file"
 }
 
-# An agent that can edit .agent-sandbox/ could widen the allowlist or change the briefing for the next run, so the host
-# asks again whenever that directory's content differs from what you last accepted.
+# Digest of the project files the agent can edit.
+digest() {
+    local f out
+    for f in config.env CLAUDE.md; do
+        if [[ -f "$1/$f" ]]; then cat "$1/$f"; fi
+    done | sha256sum | {
+        read -r out _
+        printf '%s' "$out"
+    }
+}
+
+# A changed config could widen the allowlist, so ask again whenever it differs from what was last accepted.
 confirm_trust() {
-    local dir="$1" hash_file="$2" new old
-    new="$(cat "$dir"/config.env "$dir"/CLAUDE.md 2>/dev/null | sha256sum | cut -d' ' -f1)"
-    old="$(cat "$hash_file" 2>/dev/null || true)"
+    local dir="$1" hash_file="$2" new old="" answer=""
+    new="$(digest "$dir")"
+    if [[ -f "$hash_file" ]]; then old="$(<"$hash_file")"; fi
     [[ "$new" == "$old" ]] && return 0
     echo "The sandbox config of this project is new or changed since you last accepted it:" >&2
     echo "----- $dir/config.env" >&2
@@ -63,14 +91,13 @@ confirm_trust() {
         cat "$dir/CLAUDE.md" >&2
     fi
     echo "-----" >&2
-    local answer=""
     read -r -p "Trust this configuration? [y/N] " answer </dev/tty || true
     [[ "$answer" == [yY] ]] || die "not trusted"
     mkdir -p "$(dirname "$hash_file")"
     printf '%s\n' "$new" >"$hash_file"
 }
 
-# One CA for the proxy, made once. The key stays on the host and in the proxy container, only ca.crt goes into the VM.
+# The key stays on the host and in the proxy container; only ca.crt goes into the VM.
 ensure_ca() {
     [[ -s "$AGENT_SANDBOX_CA_DIR/ca.crt" ]] && return
     need openssl
@@ -82,24 +109,21 @@ ensure_ca() {
     chmod 0600 "$AGENT_SANDBOX_CA_DIR/ca.key"
 }
 
-# Managed settings = defaults plus the project's extra domains (also the proxy allowlist); briefing = defaults plus the project's CLAUDE.md.
+# The allowed domains (defaults plus the project's) go into both the Claude settings and the proxy config.
 generate_run_files() {
-    local dir="$1" domains
-    mkdir -p "$AGENT_SANDBOX_RUN_DIR"
-    domains="$(printf '%s' "$EXTRA_DOMAINS" | tr ' ' '\n' | jq -R 'select(length > 0)' | jq -s .)"
-    jq --argjson d "$domains" '.sandbox.network.allowedDomains += $d' "$root/defaults/managed-settings.json" \
-        >"$AGENT_SANDBOX_RUN_DIR/managed-settings.json"
-    # The proxy enforces the allowlist (the agent has no other route out): insert it right after the template's `transforms:`.
-    {
-        sed '/^transforms:$/q' "$root/proxy/iron-proxy.yaml"
-        printf '  - name: allowlist\n    config:\n      domains:\n'
-        jq -r '.sandbox.network.allowedDomains[] | "        - \"" + . + "\""' "$AGENT_SANDBOX_RUN_DIR/managed-settings.json"
-        sed '1,/^transforms:$/d' "$root/proxy/iron-proxy.yaml"
-    } >"$AGENT_SANDBOX_RUN_DIR/iron-proxy.yaml"
-    cat "$root/defaults/CLAUDE.md" >"$AGENT_SANDBOX_RUN_DIR/CLAUDE.md"
+    local dir="$1" run="$AGENT_SANDBOX_RUN_DIR"
+    mkdir -p "$run"
+    jq --arg extra "$EXTRA_DOMAINS" '.sandbox.network.allowedDomains += ($extra | split(" ") | map(select(length > 0)))' \
+        "$root/defaults/managed-settings.json" >"$run/managed-settings.json"
+    jq --slurpfile s "$run/managed-settings.json" \
+        '.transforms = [{name: "allowlist", config: {domains: $s[0].sandbox.network.allowedDomains}}] + .transforms' \
+        "$root/proxy/iron-proxy.json" >"$run/iron-proxy.json"
+    cat "$root/defaults/CLAUDE.md" >"$run/CLAUDE.md"
     if [[ -f "$dir/CLAUDE.md" ]]; then
-        printf '\n# Project notes\n\n' >>"$AGENT_SANDBOX_RUN_DIR/CLAUDE.md"
-        cat "$dir/CLAUDE.md" >>"$AGENT_SANDBOX_RUN_DIR/CLAUDE.md"
+        {
+            printf '\n# Project notes\n\n'
+            cat "$dir/CLAUDE.md"
+        } >>"$run/CLAUDE.md"
     fi
 }
 
@@ -107,7 +131,7 @@ cmd="${1:-shell}"
 case "$cmd" in
 update)
     git -C "$root" pull --ff-only
-    # no project needed: building only uses the build args. A new REFRESH value redoes the Claude install, the rest stays cached.
+    # A new REFRESH value redoes the Claude install; the package layers stay cached.
     AGENT_SANDBOX_REFRESH="$(date +%s)" HOST_UID="$(id -u)" HOST_GID="$(id -g)" COMPOSE_PROJECT_NAME=agent-sandbox \
         exec podman-compose -f "$root/compose.yaml" build --pull
     ;;
@@ -122,7 +146,7 @@ esac
 need git
 need jq
 project="$(git rev-parse --show-toplevel 2>/dev/null)" || die "run this inside a git repository"
-[[ -d "$project/.git" ]] || die "$project/.git is not a directory: use a normal clone, not a worktree (a worktree's git data is outside the mount)"
+[[ -d "$project/.git" ]] || die "$project/.git is not a directory: use a normal clone, not a worktree (its git data is outside the mount)"
 cfg_dir="$project/.agent-sandbox"
 [[ -f "$cfg_dir/config.env" ]] || die "missing $cfg_dir/config.env (see README.md)"
 parse_config "$cfg_dir/config.env"
@@ -131,7 +155,8 @@ parse_config "$cfg_dir/config.env"
 [[ "$(realpath "$project/$GITHUB_APP_SOPS")" == "$project"/* ]] || die "GITHUB_APP_SOPS points outside the repository"
 GITHUB_REPOS="${GITHUB_REPOS:-$(basename "$project")}"
 
-project_id="$(printf '%s' "$project" | sha256sum | cut -c1-8)"
+project_hash="$(printf '%s' "$project" | sha256sum)"
+project_id="${project_hash:0:8}"
 confirm_trust "$cfg_dir" "$state/trust/$project_id" || exit 1
 
 export HOST_UID HOST_GID AGENT_SANDBOX_PROJECT AGENT_SANDBOX_CA_DIR AGENT_SANDBOX_TOKEN_DIR AGENT_SANDBOX_RUN_DIR
@@ -156,16 +181,14 @@ fi
 check_host
 case "$cmd" in
 build)
-    podman volume create agent-sandbox-mise >/dev/null 2>&1 || true
-    podman volume create agent-sandbox-claude >/dev/null 2>&1 || true
+    create_volumes
     exec "${compose[@]}" build "${@:2}"
     ;;
 shell)
     need sops
     need curl
     ensure_ca
-    podman volume create agent-sandbox-mise >/dev/null 2>&1 || true
-    podman volume create agent-sandbox-claude >/dev/null 2>&1 || true
+    create_volumes
     mkdir -p "$AGENT_SANDBOX_TOKEN_DIR"
     chmod 0700 "$AGENT_SANDBOX_TOKEN_DIR"
     token="$AGENT_SANDBOX_TOKEN_DIR/github-token"

@@ -27,10 +27,10 @@ jobs:
       - name: hadolint
         run: hadolint --config .hadolint.yaml image/Dockerfile proxy/Dockerfile
       - name: yamllint
-        run: yamllint --strict -c .yamllint.yaml compose.yaml proxy .github
+        run: yamllint --strict compose.yaml .github
       - name: actionlint
         run: actionlint
       - name: JSON
-        run: jq -e . defaults/managed-settings.json
+        run: jq -e . defaults/managed-settings.json proxy/iron-proxy.json
       - name: Launcher tests
         run: bash tests/launcher-test.sh
