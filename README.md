@@ -51,7 +51,7 @@ widens what the next run can reach.
 
 - `image/`: the agent image (Fedora, Claude, mise, tmux, bubblewrap). The managed settings and the briefing are generated
   per run from `defaults/` plus the project config and mounted read-only at `/etc/claude-code/`.
-- `proxy/`: an [iron-proxy](https://github.com/paradigmxyz/iron-proxy) sidecar on the host network (`127.0.0.1:8080`). The VM
+- `proxy/`: an [iron-proxy](https://github.com/paradigmxyz/iron-proxy) sidecar on the compose network (`proxy:8080`). The VM
   sends a placeholder `GH_TOKEN`; the proxy swaps in the real token on requests to GitHub. The VM gets only the proxy's `ca.crt`.
 - `libexec/github-token`: decrypts the App with your age key, mints an installation token limited to `GITHUB_REPOS` and
   refreshes it every 30 minutes.
@@ -62,12 +62,11 @@ widens what the next run can reach.
 
 - **Untested end to end.** Verified so far: the proxy swap, rotation and TLS re-signing against the real binary, and the
   launcher's config parsing, trust check and file generation. Not yet run: the images, the microVM, bubblewrap inside it,
-  and the VM reaching the proxy on the host's `127.0.0.1:8080` (assumes libkrun's TSI shares the host network).
+  and the VM resolving and reaching `proxy:8080` on the compose network.
 - **Docs-only assumption:** Claude's sandbox proxy chains to `HTTPS_PROXY`; whether `NO_PROXY` exempts Claude's own traffic is undocumented.
 - **No cluster access.** Planned: read-only credentials.
 - **`.git` is mostly writable.** `.git/hooks` is write-denied, but `.git/config` is not (`git push -u` needs it), and a
   `core.fsmonitor` or `core.sshCommand` entry would run on the host the next time you use git there. Review
   `git config --local --list` after a session.
-- **One sandbox at a time** (the proxy uses a fixed host port).
 - No CI, no published images, no Renovate yet.
 - microVMs are not a perfect boundary, see the [libkrun security model](https://github.com/containers/libkrun/discussions/538).

@@ -5,9 +5,8 @@ services:
   proxy:
     build:
       context: ./proxy
-    # Host network: the proxy listens on 127.0.0.1:8080 and the microVM reaches it there (TSI shares the host network).
-    # So only one sandbox runs at a time.
-    network_mode: host
+    # Reached by the agent as http://proxy:8080 on the compose network. Not the host network: under libkrun the VM's sockets
+    # live in the container's own network namespace, so the host's 127.0.0.1 is not reachable from it.
     # keep-id and your UID let it read the 0600 CA key; nothing else of yours is mounted.
     user: "${HOST_UID}:${HOST_GID}"
     userns_mode: keep-id
@@ -41,10 +40,10 @@ services:
       # the proxy's CA certificate (not its key), so the sandbox trusts the re-signed GitHub connections
       - ${AGENT_SANDBOX_CA_DIR}/ca.crt:/etc/pki/ca-trust/source/anchors/iron-proxy.crt:ro,z
     environment:
-      HTTPS_PROXY: http://127.0.0.1:8080
-      HTTP_PROXY: http://127.0.0.1:8080
-      https_proxy: http://127.0.0.1:8080
-      http_proxy: http://127.0.0.1:8080
+      HTTPS_PROXY: http://proxy:8080
+      HTTP_PROXY: http://proxy:8080
+      https_proxy: http://proxy:8080
+      http_proxy: http://proxy:8080
       # Only GitHub needs the proxy; Claude's own traffic skips it so it is not re-signed.
       NO_PROXY: localhost,127.0.0.1,.anthropic.com,.claude.ai,.claude.com
       no_proxy: localhost,127.0.0.1,.anthropic.com,.claude.ai,.claude.com

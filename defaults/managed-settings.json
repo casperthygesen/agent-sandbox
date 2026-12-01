@@ -45,8 +45,8 @@
     }
   },
   "env": {
-    "HTTPS_PROXY": "http://127.0.0.1:8080",
-    "HTTP_PROXY": "http://127.0.0.1:8080",
+    "HTTPS_PROXY": "http://proxy:8080",
+    "HTTP_PROXY": "http://proxy:8080",
     "NO_PROXY": "localhost,127.0.0.1,.anthropic.com,.claude.ai,.claude.com",
     "DISABLE_AUTOUPDATER": "1",
     "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1"

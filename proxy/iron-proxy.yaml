@@ -6,9 +6,9 @@ dns:
 proxy:
   http_listen: "127.0.0.1:8081"
   https_listen: "127.0.0.1:8443"
-  tunnel_listen: "127.0.0.1:8080"
+  tunnel_listen: "0.0.0.0:8080" # inside the proxy container only: reachable from the compose network, not from the host
 metrics:
-  listen: "127.0.0.1:19090" # the default is :9090 on every address, and this container uses the host network
+  listen: "127.0.0.1:19090" # the default is :9090 on every address
 tls:
   mode: mitm
   ca_cert: /ca/ca.crt
