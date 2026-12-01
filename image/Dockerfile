@@ -1,6 +1,6 @@
 # Claude Code in a libkrun microVM. Project tools come from the project's mise.toml at first start; the managed settings and
 # the briefing are mounted at run time.
-FROM quay.io/fedora/fedora:45
+FROM quay.io/fedora/fedora:46
 
 ARG HOST_UID=1000
 ARG HOST_GID=1000
