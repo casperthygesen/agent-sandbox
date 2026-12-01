@@ -8,7 +8,7 @@ You need Fedora on hardware with KVM (`ls /dev/kvm`), rootless podman, and libkr
 install below).
 
 ```bash
-sudo dnf install podman-compose crun-krun jq git curl openssl tmux
+sudo dnf install podman crun-krun jq git curl openssl tmux
 ```
 
 Install the tool:

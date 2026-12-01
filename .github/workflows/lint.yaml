@@ -27,7 +27,7 @@ jobs:
       - name: hadolint
         run: hadolint --config .hadolint.yaml image/Dockerfile proxy/Dockerfile
       - name: yamllint
-        run: yamllint --strict compose.yaml .github
+        run: yamllint --strict .github
       - name: actionlint
         run: actionlint
       - name: JSON

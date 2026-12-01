@@ -20,14 +20,54 @@ die() {
 need() { command -v "$1" >/dev/null || die "$1 is not installed"; }
 
 check_host() {
-    need podman-compose
+    need podman
     [[ -e /dev/kvm ]] || die "/dev/kvm is missing: microVMs need KVM"
     rpm -q crun-krun >/dev/null 2>&1 || die "crun-krun is not installed (dnf install crun-krun)"
 }
 
-create_volumes() {
-    podman volume create agent-sandbox-mise >/dev/null 2>&1 || true
-    podman volume create agent-sandbox-claude >/dev/null 2>&1 || true
+HOST_UID="$(id -u)"
+HOST_GID="$(id -g)"
+refresh=0
+
+# Both images; extra flags go to both builds. A new $refresh redoes the Claude install, the package layers stay cached.
+build_images() {
+    podman build "$@" -t agent-sandbox-proxy "$root/proxy"
+    podman build "$@" --build-arg "HOST_UID=$HOST_UID" --build-arg "HOST_GID=$HOST_GID" --build-arg "REFRESH=$refresh" \
+        -t agent-sandbox-agent "$root/image"
+}
+
+stop_stack() {
+    podman rm -f agent-sandbox-proxy >/dev/null 2>&1 || true
+    podman network rm agent-sandbox-internal agent-sandbox-outbound >/dev/null 2>&1 || true
+}
+
+# The agent's network has no route out. The proxy is its only peer and the only container that also joins the outbound network.
+# keep-id and your UID let the proxy read the 0600 CA key.
+start_proxy() {
+    podman network create --internal agent-sandbox-internal >/dev/null
+    podman network create agent-sandbox-outbound >/dev/null
+    podman run -d --name agent-sandbox-proxy \
+        --network agent-sandbox-internal:alias=proxy --network agent-sandbox-outbound \
+        --user "$HOST_UID:$HOST_GID" --userns keep-id \
+        -v "$AGENT_SANDBOX_CA_DIR:/ca:ro,z" \
+        -v "$AGENT_SANDBOX_TOKEN_DIR:/run/agent-sandbox:ro,z" \
+        -v "$AGENT_SANDBOX_RUN_DIR/iron-proxy.json:/etc/iron-proxy/config.json:ro,z" \
+        agent-sandbox-proxy >/dev/null
+}
+
+# Mounts: the project; tool cache and Claude login shared by all projects (the login is the sandbox's own); the policy and the
+# briefing read-only, so the agent cannot edit them; the CA certificate only, never its key; the optional files (docs/kubectl.md).
+run_agent() {
+    podman run -it --rm --name agent-sandbox-agent --network agent-sandbox-internal \
+        --annotation run.oci.handler=krun --annotation krun.ram_mib=4096 --annotation krun.cpus=4 \
+        --user "$HOST_UID:$HOST_GID" --userns keep-id --env-file "$root/agent.env" -w /app \
+        -v "$AGENT_SANDBOX_PROJECT:/app:U,z" \
+        -v agent-sandbox-mise:/mise:U,z -v agent-sandbox-claude:/home/appuser/.claude:U,z \
+        -v "$AGENT_SANDBOX_RUN_DIR/managed-settings.json:/etc/claude-code/managed-settings.json:ro,z" \
+        -v "$AGENT_SANDBOX_RUN_DIR/CLAUDE.md:/etc/claude-code/CLAUDE.md:ro,z" \
+        -v "$AGENT_SANDBOX_CA_DIR/ca.crt:/etc/pki/ca-trust/source/anchors/iron-proxy.crt:ro,z" \
+        -v "$AGENT_SANDBOX_FILES_DIR:/etc/agent-sandbox:ro,z" \
+        agent-sandbox-agent
 }
 
 # True if $1 is not empty and made only of characters matching the bracket expression $2.
@@ -131,9 +171,9 @@ cmd="${1:-shell}"
 case "$cmd" in
 update)
     git -C "$root" pull --ff-only
-    # A new REFRESH value redoes the Claude install; the package layers stay cached.
-    AGENT_SANDBOX_REFRESH="$(date +%s)" HOST_UID="$(id -u)" HOST_GID="$(id -g)" COMPOSE_PROJECT_NAME=agent-sandbox \
-        exec podman-compose -f "$root/compose.yaml" build --pull
+    refresh="$(date +%s)"
+    build_images --pull
+    exit 0
     ;;
 reset)
     podman volume rm -f agent-sandbox-mise agent-sandbox-claude
@@ -169,9 +209,6 @@ project_hash="$(printf '%s' "$project" | sha256sum)"
 project_id="${project_hash:0:8}"
 confirm_trust "$cfg_dir" "$state/trust/$project_id" || exit 1
 
-export HOST_UID HOST_GID AGENT_SANDBOX_PROJECT AGENT_SANDBOX_CA_DIR AGENT_SANDBOX_TOKEN_DIR AGENT_SANDBOX_RUN_DIR AGENT_SANDBOX_FILES_DIR
-HOST_UID="$(id -u)"
-HOST_GID="$(id -g)"
 AGENT_SANDBOX_PROJECT="$project"
 AGENT_SANDBOX_CA_DIR="$data/ca"
 AGENT_SANDBOX_TOKEN_DIR="${XDG_RUNTIME_DIR:-/tmp}/agent-sandbox"
@@ -179,8 +216,6 @@ AGENT_SANDBOX_RUN_DIR="${XDG_RUNTIME_DIR:-/tmp}/agent-sandbox-run/$project_id"
 AGENT_SANDBOX_FILES_DIR="$data/files/$repo_name"
 mkdir -p "$AGENT_SANDBOX_FILES_DIR"
 chmod 0700 "$AGENT_SANDBOX_FILES_DIR"
-export COMPOSE_PROJECT_NAME="agent-sandbox"
-compose=(podman-compose -f "$root/compose.yaml")
 
 generate_run_files "$cfg_dir"
 if [[ "$cmd" == prepare ]]; then
@@ -195,14 +230,13 @@ fi
 check_host
 case "$cmd" in
 build)
-    create_volumes
-    exec "${compose[@]}" build "${@:2}"
+    build_images "${@:2}"
     ;;
 shell)
     if [[ -f "$app_source" ]]; then need sops; fi
     need curl
+    if podman container exists agent-sandbox-agent; then die "a sandbox is already running (container agent-sandbox-agent)"; fi
     ensure_ca
-    create_volumes
     mkdir -p "$AGENT_SANDBOX_TOKEN_DIR"
     chmod 0700 "$AGENT_SANDBOX_TOKEN_DIR"
     token="$AGENT_SANDBOX_TOKEN_DIR/github-token"
@@ -211,11 +245,12 @@ shell)
     refresher=$!
     cleanup() {
         kill "$refresher" 2>/dev/null || true
-        "${compose[@]}" down >/dev/null 2>&1 || true
+        stop_stack
     }
     trap cleanup EXIT
-    "${compose[@]}" build
-    "${compose[@]}" up -d proxy
-    "${compose[@]}" run --rm agent
+    stop_stack
+    build_images
+    start_proxy
+    run_agent
     ;;
 esac
