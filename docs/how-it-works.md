@@ -2,10 +2,10 @@
 
 ## Network
 
-The agent sits on an `internal` compose network with no route out. Its only peer is the
+The agent sits on an `internal` podman network with no route out. Its only peer is the
 [iron-proxy](https://github.com/paradigmxyz/iron-proxy) container, the only one with outbound access. The proxy allows the hosts in
 `allowedDomains` (the managed settings' plus `EXTRA_DOMAINS`) and rejects everything else, by name or by IP; a rejected host is
-logged in `podman logs agent-sandbox_proxy_1`. Containing the network this way is deliberate: libkrun's networking (TSI) bypasses
+logged in `podman logs agent-sandbox-proxy`. Containing the network this way is deliberate: libkrun's networking (TSI) bypasses
 network namespaces, so bubblewrap and Claude's own network sandbox cannot.
 
 ## Token
