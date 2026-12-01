@@ -100,7 +100,8 @@ cmd="${1:-shell}"
 case "$cmd" in
 update)
     git -C "$root" pull --ff-only
-    exec "${BASH_SOURCE[0]}" build --pull --no-cache
+    # no project needed: building only uses the two build args
+    HOST_UID="$(id -u)" HOST_GID="$(id -g)" COMPOSE_PROJECT_NAME=agent-sandbox exec podman-compose -f "$root/compose.yaml" build --pull --no-cache
     ;;
 reset)
     podman volume rm -f agent-sandbox-mise agent-sandbox-claude
