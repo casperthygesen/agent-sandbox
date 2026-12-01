@@ -6,6 +6,9 @@ libexec/* text eol=lf
 image/entrypoint.sh text eol=lf
 Dockerfile text eol=lf
 *.json text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+.env* text eol=lf
 
 # Keep GitHub language statistics on the config, not on generated files.
 *.yml linguist-detectable=true
