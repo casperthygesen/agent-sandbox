@@ -14,7 +14,7 @@ set -euo pipefail
 
 root="$(dirname "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")")"
 state="${XDG_STATE_HOME:-$HOME/.local/state}/agent-sandbox"
-data="${XDG_DATA_HOME:-$HOME/.local/share}/agent-sandbox"
+data="${AGENT_SANDBOX_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/agent-sandbox}"
 
 die() {
     echo "agent-sandbox: $*" >&2

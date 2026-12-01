@@ -8,8 +8,8 @@ root="$(dirname "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")")"
 launcher="$root/bin/agent-sandbox"
 client_image="${E2E_CLIENT_IMAGE:-mirror.gcr.io/curlimages/curl:8.11.1}"
 tmp="$(mktemp -d)"
-# XDG_RUNTIME_DIR stays as it is: podman keeps its own state there.
-export XDG_STATE_HOME="$tmp/state" XDG_DATA_HOME="$tmp/data" AGENT_SANDBOX_RUNTIME_DIR="$tmp/run"
+# XDG_DATA_HOME and XDG_RUNTIME_DIR stay as they are: podman keeps its images and state there.
+export XDG_STATE_HOME="$tmp/state" AGENT_SANDBOX_DATA_DIR="$tmp/data" AGENT_SANDBOX_RUNTIME_DIR="$tmp/run"
 # shellcheck source=/dev/null
 source "$launcher"
 
