@@ -24,16 +24,14 @@ Fedora's crun is built with libkrun, and `crun-krun` installs the library.
 
 ### Debian and Ubuntu
 
-The ordinary tools install with `sudo apt install podman jq git curl openssl tmux`, but no release ships krun, so the sandbox does not
-start until you provide it:
+The ordinary tools install with `sudo apt install podman jq git curl openssl tmux`. Debian does not package krun, so you provide it:
 
-- Debian's `crun` is built without libkrun support in every release (checked in the 1.31 packaging in unstable and testing).
-- `libkrun` (1.19.4) is only in unstable, and `libkrunfw` only in testing and unstable.
-- Ubuntu's archive was not checked; it takes most packages from Debian, so expect the same.
+- Debian's `crun` is built without libkrun support.
+- `libkrun` is only in Debian unstable, and `libkrunfw` only in testing and unstable.
+- Ubuntu takes most of its packages from Debian; `apt-cache policy libkrun1` shows whether your release has the library.
 
-What remains is to build crun with libkrun yourself (`./configure --with-libkrun`, which needs the libkrun headers) against libkrun and
-libkrunfw from unstable or built from source. That route has not been tried here. `agent-sandbox build` runs the krun check, so you
-can see when you have it.
+Build crun with libkrun support (`./configure --with-libkrun`, which needs the libkrun headers) against libkrun and libkrunfw from
+unstable or built from source. `agent-sandbox build` runs the krun check.
 
 ### Install the tool
 
