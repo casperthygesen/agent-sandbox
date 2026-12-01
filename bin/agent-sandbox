@@ -148,13 +148,22 @@ need jq
 project="$(git rev-parse --show-toplevel 2>/dev/null)" || die "run this inside a git repository"
 [[ -d "$project/.git" ]] || die "$project/.git is not a directory: use a normal clone, not a worktree (its git data is outside the mount)"
 cfg_dir="$project/.agent-sandbox"
-[[ -f "$cfg_dir/config.env" ]] || die "missing $cfg_dir/config.env (see README.md)"
+[[ -f "$cfg_dir/config.env" ]] || die "missing $cfg_dir/config.env (see docs/setup.md)"
 parse_config "$cfg_dir/config.env"
-[[ -n "$GITHUB_APP_SOPS" ]] || die "config.env needs GITHUB_APP_SOPS"
-[[ -f "$project/$GITHUB_APP_SOPS" ]] || die "GITHUB_APP_SOPS not found: $project/$GITHUB_APP_SOPS"
-[[ "$(realpath "$project/$GITHUB_APP_SOPS")" == "$project"/* ]] || die "GITHUB_APP_SOPS points outside the repository"
 repo_name="$(basename "$project")"
 GITHUB_REPOS="${GITHUB_REPOS:-$repo_name}"
+# The GitHub App credentials: a sops file named in config.env, or else plain files in a host directory the VM never sees.
+if [[ -n "$GITHUB_APP_SOPS" ]]; then
+    [[ -f "$project/$GITHUB_APP_SOPS" ]] || die "GITHUB_APP_SOPS not found: $project/$GITHUB_APP_SOPS"
+    [[ "$(realpath "$project/$GITHUB_APP_SOPS")" == "$project"/* ]] || die "GITHUB_APP_SOPS points outside the repository"
+    app_source="$project/$GITHUB_APP_SOPS"
+else
+    app_source="$data/github-app/$repo_name"
+    [[ -d "$app_source" ]] || die "no GitHub App credentials: put app-id, installation-id and private-key.pem in $app_source (see docs/github-app.md)"
+    for f in app-id installation-id private-key.pem; do
+        [[ -f "$app_source/$f" ]] || die "missing $app_source/$f (see docs/github-app.md)"
+    done
+fi
 
 project_hash="$(printf '%s' "$project" | sha256sum)"
 project_id="${project_hash:0:8}"
@@ -176,7 +185,7 @@ compose=(podman-compose -f "$root/compose.yaml")
 generate_run_files "$cfg_dir"
 if [[ "$cmd" == prepare ]]; then
     echo "project:  $project"
-    echo "sops:     $GITHUB_APP_SOPS"
+    echo "app:      $app_source"
     echo "repos:    $GITHUB_REPOS"
     echo "run dir:  $AGENT_SANDBOX_RUN_DIR"
     echo "files:    $AGENT_SANDBOX_FILES_DIR"
@@ -190,15 +199,15 @@ build)
     exec "${compose[@]}" build "${@:2}"
     ;;
 shell)
-    need sops
+    if [[ -f "$app_source" ]]; then need sops; fi
     need curl
     ensure_ca
     create_volumes
     mkdir -p "$AGENT_SANDBOX_TOKEN_DIR"
     chmod 0700 "$AGENT_SANDBOX_TOKEN_DIR"
     token="$AGENT_SANDBOX_TOKEN_DIR/github-token"
-    "$root/libexec/github-token" "$token" "$project/$GITHUB_APP_SOPS" "$GITHUB_REPOS" once
-    "$root/libexec/github-token" "$token" "$project/$GITHUB_APP_SOPS" "$GITHUB_REPOS" &
+    "$root/libexec/github-token" "$token" "$app_source" "$GITHUB_REPOS" once
+    "$root/libexec/github-token" "$token" "$app_source" "$GITHUB_REPOS" &
     refresher=$!
     cleanup() {
         kill "$refresher" 2>/dev/null || true
