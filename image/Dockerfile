@@ -29,8 +29,11 @@ USER root
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod 0755 /entrypoint.sh
 
+# SSL_CERT_FILE: the system bundle, which update-ca-trust extends with the proxy's CA at start. Tools that look for the store at
+# Debian paths (mise's rustls build) otherwise fall back to bundled roots and reject the proxy's certificates.
 ENV PATH="/home/appuser/.local/bin:/mise/shims:${PATH}" \
     MISE_DATA_DIR=/mise \
+    SSL_CERT_FILE=/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem \
     CLAUDE_CONFIG_DIR=/home/appuser/.claude \
     TERM=xterm-256color \
     COLORTERM=truecolor
