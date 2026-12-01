@@ -1,6 +1,7 @@
 ---
-# Secret injection only: the sandbox reaches the proxy through HTTPS_PROXY (CONNECT), no DNS or firewall redirection.
-# Egress limits are Claude Code's own sandbox settings, not this proxy, so there is no allowlist transform.
+# Template: bin/agent-sandbox inserts an `allowlist` transform (domains from the managed settings) right after `transforms:`
+# and mounts the result as the proxy's config. The agent's only route out is this proxy (internal network), so the allowlist
+# holds for everything, whatever the process. Secret injection: the sandbox sends a placeholder token, the proxy swaps it in.
 dns:
   enabled: false
 proxy:

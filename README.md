@@ -24,7 +24,7 @@ Add `.agent-sandbox/config.env` to the repository (use a normal clone, not a `gi
 GITHUB_APP_SOPS=k8s/apps/claude-system/claude-github-app.enc.yaml
 # repositories the minted token is limited to (default: the repository's directory name)
 GITHUB_REPOS=talos-gitops
-# extra hosts Claude's sandbox may reach, on top of defaults/managed-settings.json
+# extra hosts the sandbox may reach, on top of defaults/managed-settings.json
 EXTRA_DOMAINS="dl.k8s.io get.helm.sh *.fluxcd.io"
 ```
 
@@ -55,15 +55,18 @@ widens what the next run can reach.
   sends a placeholder `GH_TOKEN`; the proxy swaps in the real token on requests to GitHub. The VM gets only the proxy's `ca.crt`.
 - `libexec/github-token`: decrypts the App with your age key, mints an installation token limited to `GITHUB_REPOS` and
   refreshes it every 30 minutes.
-- Egress is enforced by Claude Code's sandbox (`allowedDomains`, blocked hosts refused), which tunnels allowed connections
-  through iron-proxy.
+- Egress is enforced by the network, not by Claude's sandbox: the agent sits on an `internal` compose network with no route
+  out, and its only peer is the proxy, which holds the allowlist (the managed settings' `allowedDomains` plus `EXTRA_DOMAINS`)
+  and rejects everything else, by name or by raw IP. The proxy is the only container with outbound access. libkrun's
+  networking (TSI) bypasses network namespaces, so bubblewrap and Claude's own network sandbox cannot isolate the network
+  inside the VM (measured: `curl` inside `bwrap --unshare-net` still got a 200).
+- A host the allowlist lacks shows up as `"action":"reject"` with its name in `podman logs agent-sandbox_proxy_1`.
 
 ## Not done yet (do not treat this as a hard boundary until it is)
 
 - **Untested end to end.** Verified so far: the proxy swap, rotation and TLS re-signing against the real binary, and the
-  launcher's config parsing, trust check and file generation. Not yet run: the images, the microVM, bubblewrap inside it,
-  and the VM resolving and reaching `proxy:8080` on the compose network.
-- **Docs-only assumption:** Claude's sandbox proxy chains to `HTTPS_PROXY`; whether `NO_PROXY` exempts Claude's own traffic is undocumented.
+  launcher's config parsing, trust check and file generation; in the microVM: the proxy, its CA, the token swap and the tool
+  install. The internal network plus allowlist is verified with plain containers, not yet inside the microVM.
 - **No cluster access.** Planned: read-only credentials.
 - **`.git` is mostly writable.** `.git/hooks` is write-denied, but `.git/config` is not (`git push -u` needs it), and a
   `core.fsmonitor` or `core.sshCommand` entry would run on the host the next time you use git there. Review

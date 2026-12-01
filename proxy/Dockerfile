@@ -13,7 +13,6 @@ RUN apk add --no-cache curl ca-certificates \
  && tar -xzf "${tarball}" iron-proxy \
  && install -m 0755 iron-proxy /usr/local/bin/iron-proxy \
  && rm -f "${tarball}" iron-proxy
-COPY iron-proxy.yaml /etc/iron-proxy/config.yaml
 USER 65534:65534
 ENTRYPOINT ["/usr/local/bin/iron-proxy"]
 CMD ["-config", "/etc/iron-proxy/config.yaml"]

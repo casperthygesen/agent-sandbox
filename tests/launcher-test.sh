@@ -53,6 +53,13 @@ if grep -q 'Validate with kustomize' "$tmp/run/agent-sandbox-run/$id/CLAUDE.md" 
     ok "briefing is the default plus the project notes"
 else bad "generated briefing"; fi
 
+proxy_cfg="$tmp/run/agent-sandbox-run/$id/iron-proxy.yaml"
+if grep -q '^  - name: allowlist' "$proxy_cfg" && grep -q '^        - "\*\.example\.com"' "$proxy_cfg" &&
+    grep -q '^        - "github\.com"' "$proxy_cfg" &&
+    awk '/name: allowlist/ {a=NR} /name: secrets/ {s=NR} END {exit !(a && s && a < s)}' "$proxy_cfg"; then
+    ok "the proxy config gets the allowlist (defaults and project domains) before the secrets transform"
+else bad "generated proxy allowlist"; fi
+
 sed -i 's|EXTRA_DOMAINS="|EXTRA_DOMAINS="evil.com |' "$proj/.agent-sandbox/config.env"
 expect "a changed config must be trusted again" "not trusted"
 
