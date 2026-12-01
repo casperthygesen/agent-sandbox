@@ -11,9 +11,11 @@ if [[ "$(id -u)" == "0" ]]; then
 fi
 
 echo "Sandbox: $(id -un) in $(pwd), kernel $(uname -r)"
-# Trust the proxy CA for tools that honour SSL_CERT_FILE (mise, Go, curl) without relying on the root-only update-ca-trust above.
+# Trust the proxy CA for tools that honour SSL_CERT_FILE (mise, Go, curl) and for git without relying on the root-only update-ca-trust above.
 if cat /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem /etc/pki/ca-trust/source/anchors/iron-proxy.crt >/tmp/ca-bundle.pem 2>/dev/null; then
     export SSL_CERT_FILE=/tmp/ca-bundle.pem
+    # git (libcurl) ignores SSL_CERT_FILE and has its own variable
+    export GIT_SSL_CAINFO=/tmp/ca-bundle.pem
 else
     echo "warning: the proxy CA is not mounted at /etc/pki/ca-trust/source/anchors/iron-proxy.crt; HTTPS through the proxy will not verify" >&2
 fi
