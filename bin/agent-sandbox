@@ -2,7 +2,7 @@
 # Start a shell in a libkrun microVM with the current git repository mounted. Run `claude` inside it.
 #   agent-sandbox [shell]   build if needed, start the token proxy, open a shell
 #   agent-sandbox build     (re)build the images
-#   agent-sandbox update    pull this tool and rebuild the images from scratch (new Claude Code, new base image)
+#   agent-sandbox update    pull this tool and refresh the images: new Claude Code, newer base image if there is one
 #   agent-sandbox prepare   check the project config and generate the run files, start nothing (for testing)
 #   agent-sandbox reset     delete the shared tool cache and Claude login volumes
 # Project settings live in <repo>/.agent-sandbox/config.env (see README.md).
@@ -100,8 +100,9 @@ cmd="${1:-shell}"
 case "$cmd" in
 update)
     git -C "$root" pull --ff-only
-    # no project needed: building only uses the two build args
-    HOST_UID="$(id -u)" HOST_GID="$(id -g)" COMPOSE_PROJECT_NAME=agent-sandbox exec podman-compose -f "$root/compose.yaml" build --pull --no-cache
+    # no project needed: building only uses the build args. A new REFRESH value redoes the Claude install, the rest stays cached.
+    AGENT_SANDBOX_REFRESH="$(date +%s)" HOST_UID="$(id -u)" HOST_GID="$(id -g)" COMPOSE_PROJECT_NAME=agent-sandbox \
+        exec podman-compose -f "$root/compose.yaml" build --pull
     ;;
 reset)
     podman volume rm -f agent-sandbox-mise agent-sandbox-claude

@@ -28,6 +28,7 @@ services:
       args:
         HOST_UID: "${HOST_UID}"
         HOST_GID: "${HOST_GID}"
+        REFRESH: "${AGENT_SANDBOX_REFRESH:-0}"
     volumes:
       # the project, read-write; nothing else from the host is mounted
       - ${AGENT_SANDBOX_PROJECT}:/app:U,z

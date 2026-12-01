@@ -34,7 +34,7 @@ and optionally `.agent-sandbox/CLAUDE.md` with notes for Claude about the projec
 cd ~/src/<project>
 agent-sandbox            # build if needed, start the token proxy, open a shell in the microVM
 claude                   # inside; log in once, the login lives in the agent-sandbox-claude volume
-agent-sandbox update     # pull this tool and rebuild the images from scratch (new Claude Code)
+agent-sandbox update     # pull this tool and refresh the images (new Claude Code); the package layer stays cached
 agent-sandbox reset      # drop the shared tool cache and the sandbox login
 ```
 
