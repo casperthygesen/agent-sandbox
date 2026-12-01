@@ -27,7 +27,8 @@ RUN curl -fsSL https://mise.run | sh \
 USER root
 
 COPY entrypoint.sh /entrypoint.sh
-RUN chmod 0755 /entrypoint.sh
+COPY push-signed /usr/local/bin/push-signed
+RUN chmod 0755 /entrypoint.sh /usr/local/bin/push-signed
 
 ENV PATH="/home/appuser/.local/bin:/mise/shims:${PATH}" \
     MISE_DATA_DIR=/mise \
