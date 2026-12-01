@@ -5,6 +5,6 @@ Report them privately through GitHub: **Security**, then **Report a vulnerabilit
 public issue.
 
 Useful to include: what you ran, what you expected to stay contained, and what escaped (a file, a secret, a host that should
-have been blocked). The README's Limits section lists what is known not to be contained.
+have been blocked). [docs/how-it-works.md](docs/how-it-works.md) lists what is known not to be contained.
 
 Only the latest commit on `main` is supported.

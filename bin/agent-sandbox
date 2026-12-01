@@ -148,7 +148,7 @@ need jq
 project="$(git rev-parse --show-toplevel 2>/dev/null)" || die "run this inside a git repository"
 [[ -d "$project/.git" ]] || die "$project/.git is not a directory: use a normal clone, not a worktree (its git data is outside the mount)"
 cfg_dir="$project/.agent-sandbox"
-[[ -f "$cfg_dir/config.env" ]] || die "missing $cfg_dir/config.env (see README.md)"
+[[ -f "$cfg_dir/config.env" ]] || die "missing $cfg_dir/config.env (see docs/setup.md)"
 parse_config "$cfg_dir/config.env"
 [[ -n "$GITHUB_APP_SOPS" ]] || die "config.env needs GITHUB_APP_SOPS"
 [[ -f "$project/$GITHUB_APP_SOPS" ]] || die "GITHUB_APP_SOPS not found: $project/$GITHUB_APP_SOPS"

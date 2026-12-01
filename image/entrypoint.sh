@@ -17,7 +17,7 @@ else
     echo "warning: the proxy CA is not mounted at /etc/pki/ca-trust/source/anchors/iron-proxy.crt; HTTPS will not verify" >&2
 fi
 
-# An optional kubeconfig from the host (README).
+# An optional kubeconfig from the host (docs/kubectl.md).
 files="${AGENT_SANDBOX_FILES:-/etc/agent-sandbox}"
 if [[ -f "$files/kubeconfig" ]]; then
     export KUBECONFIG="$files/kubeconfig"

@@ -1,7 +1,9 @@
-# Guide: a feature in the sandbox
+# Usage
 
-Have Claude implement a feature on a branch of a local checkout, unattended. Install and configuration are in the
-[README](README.md).
+Have Claude implement a feature on a branch of a local checkout, unattended. Set the machine and the project up first:
+[setup.md](setup.md).
+
+## A feature, step by step
 
 1. **Prepare the branch on the host.** The sandbox works on whatever is checked out.
    ```bash
@@ -12,15 +14,15 @@ Have Claude implement a feature on a branch of a local checkout, unattended. Ins
    tmux new -s sandbox
    agent-sandbox
    ```
-3. **In the VM, run `claude` inside tmux** (it asks you to log in once). Say what to build, how to validate (the project's
-   linters or validation script) and to commit in small Conventional Commits, publish them with `push-signed` and open a PR.
-   There are no approval prompts; the network and the mounts are the boundary.
+3. **In the VM, run `claude` inside tmux.** Say what to build, how to validate (the project's linters or validation script) and to
+   commit in small Conventional Commits, publish them with `push-signed` and open a PR. There are no approval prompts; the network
+   and the mounts are the boundary.
    ```bash
    tmux new -s work
    claude
    ```
-4. **Detach and come back.** `Ctrl-b d` leaves it running; `tmux attach -t work` in the VM and `tmux attach -t sandbox` on the
-   host return to it.
+4. **Detach and come back.** `Ctrl-b d` leaves it running; `tmux attach -t work` in the VM and `tmux attach -t sandbox` on the host
+   return to it.
 5. **Review on the host.** The branch is in your checkout:
    ```bash
    git log --oneline origin/main..HEAD
@@ -29,6 +31,14 @@ Have Claude implement a feature on a branch of a local checkout, unattended. Ins
    ```
    Review the PR on GitHub as you would a colleague's.
 6. **Exit the VM shell.** The proxy stops and the VM is removed; the changes stay in your checkout.
+
+## Commands
+
+```bash
+agent-sandbox          # build if needed, start the proxy, open a shell in the microVM
+agent-sandbox update   # pull this tool and refresh the images (new Claude Code, newer base image)
+agent-sandbox reset    # delete the tool cache and the sandbox's Claude login
+```
 
 ## Check the network
 
@@ -43,8 +53,8 @@ curl -sS -m 10 -o /dev/null -w '%{http_code}\n' https://example.com
 
 | Symptom | Likely cause |
 | --- | --- |
-| `crun-krun is not installed` | `rpm -q crun-krun`; install it |
+| `crun-krun is not installed` | `rpm -q crun-krun`; install it ([setup.md](setup.md)) |
 | `CONNECT tunnel failed, response 403` for a host you need | not on the allowlist: find it as `"action":"reject"` in `podman logs agent-sandbox_proxy_1`, add it to `EXTRA_DOMAINS` |
-| `push-signed` or `git push` gets 401 or 403 | the token is not swapped, or the GitHub App has no write access to the repository |
+| `push-signed` or `git push` gets 401 or 403 | the token is not swapped, or the App has no write access to the repository ([github-app.md](github-app.md)) |
 | `UnknownIssuer` or `self-signed certificate` | a tool ignores the CA bundle the entrypoint sets up; a start-up warning says if the CA file is missing |
 | Claude refuses to start | its sandbox cannot create namespaces in the VM; the error says why |
