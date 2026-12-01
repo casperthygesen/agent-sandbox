@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016 # the test hooks are written from single-quoted source on purpose
 # Tests of bin/agent-sandbox that need no podman, KVM or secrets: config parsing, the trust check and file generation.
 # Uses `agent-sandbox prepare` in a throwaway git repository.
 set -euo pipefail
@@ -32,7 +33,7 @@ trust() {
     local id
     id="$(printf '%s' "$proj" | sha256sum | cut -c1-8)"
     mkdir -p "$tmp/state/agent-sandbox/trust"
-    cat "$proj/.agent-sandbox/config.env" "$proj/.agent-sandbox/CLAUDE.md" 2>/dev/null | sha256sum | cut -d' ' -f1 \
+    for f in config.env CLAUDE.md prepare; do if [[ -f "$proj/.agent-sandbox/$f" ]]; then cat "$proj/.agent-sandbox/$f"; fi; done | sha256sum | cut -d' ' -f1 \
         >"$tmp/state/agent-sandbox/trust/$id"
 }
 config() { printf '%b' "$1" >"$proj/.agent-sandbox/config.env"; }
@@ -56,7 +57,6 @@ else bad "generated briefing"; fi
 sed -i 's|EXTRA_DOMAINS="|EXTRA_DOMAINS="evil.com |' "$proj/.agent-sandbox/config.env"
 expect "a changed config must be trusted again" "not trusted"
 
-# shellcheck disable=SC2016 # the command substitution is the payload, it must stay unexpanded
 config 'GITHUB_APP_SOPS=k8s/app.enc.yaml\nEXTRA_DOMAINS="$(touch %s/pwned)"\n'
 sed -i "s|%s|$tmp|" "$proj/.agent-sandbox/config.env"
 expect "command substitution is rejected" "bad EXTRA_DOMAINS"
@@ -72,50 +72,53 @@ config 'GITHUB_APP_SOPS=k8s/link.yaml\n'
 trust
 expect "a symlink out of the repo is rejected" "outside the repository"
 
-# Cluster access (opt-in): omnictl and kubectl are stubs; what matters is what the launcher asks for and when it refuses.
-mkdir -p "$tmp/bin"
-cat >"$tmp/bin/omnictl" <<'STUB'
-#!/usr/bin/env bash
-printf '%s\n' "$*" >>"$STUB_LOG"
-out="${*: -1}"
-printf 'apiVersion: v1\nkind: Config\n' >"$out"
-STUB
-cat >"$tmp/bin/kubectl" <<'STUB'
-#!/usr/bin/env bash
-case "$*" in
-*"auth can-i"*) [[ -n "${STUB_NO_ANSWER:-}" ]] && exit 1; echo "${STUB_CAN:-no}"; [[ "${STUB_CAN:-no}" == yes ]] ;;
-*"config view"*) printf 'https://acme.kubernetes.eu.omni.example.io:443' ;;
-esac
-STUB
-chmod +x "$tmp/bin/omnictl" "$tmp/bin/kubectl"
-export STUB_LOG="$tmp/omnictl.log"
-OLDPATH="$PATH"
-PATH="$tmp/bin:$PATH"
-cluster_config='GITHUB_APP_SOPS=k8s/app.enc.yaml\nOMNI_CLUSTER=homeserver\n'
-config "$cluster_config"
-trust
-expect "cluster access is minted for a read-only group" "cluster:  homeserver (acme.kubernetes.eu.omni.example.io)"
-if grep -q -- '--groups claude-sandbox' "$STUB_LOG" && grep -q -- '--ttl 8h' "$STUB_LOG" && ! grep -q system:masters "$STUB_LOG"; then
-    ok "omnictl gets the read-only group and the default ttl, never system:masters"
-else bad "omnictl arguments: $(cat "$STUB_LOG")"; fi
-if [[ -s "$tmp/run/agent-sandbox-run/$id/kubeconfig" ]]; then ok "kubeconfig is written for the VM"; else bad "kubeconfig missing"; fi
-if jq -e '.sandbox.network.allowedDomains | index("acme.kubernetes.eu.omni.example.io")' "$settings" >/dev/null; then
-    ok "the Kubernetes API host is allowed automatically"
-else bad "kube host not in allowedDomains"; fi
-STUB_CAN=yes expect "a token that can do too much is refused" "refusing to start"
-if [[ ! -s "$tmp/run/agent-sandbox-run/$id/kubeconfig" ]]; then ok "the refused kubeconfig is deleted"; else bad "refused kubeconfig was kept"; fi
-STUB_NO_ANSWER=1 expect "no answer from the API server is refused too (fail closed)" "refusing to start"
-config 'GITHUB_APP_SOPS=k8s/app.enc.yaml\nOMNI_CLUSTER=homeserver\nKUBE_GROUP=system:masters\n'
-expect "system:masters is rejected as the group" "bad KUBE_GROUP"
-config 'GITHUB_APP_SOPS=k8s/app.enc.yaml\nOMNI_CLUSTER=homeserver\nKUBE_TTL=8760h\n'
-expect "a long ttl is rejected" "bad KUBE_TTL"
+# The project hook (.agent-sandbox/prepare): runs on the host after trust, may add files, domains and VM env, fail-closed.
 config 'GITHUB_APP_SOPS=k8s/app.enc.yaml\n'
+hook="$proj/.agent-sandbox/prepare"
+run_dir="$tmp/run/agent-sandbox-run/$id"
+cat >"$hook" <<'HOOK'
+#!/usr/bin/env bash
+echo "secret-file" >"$AGENT_SANDBOX_FILES/cred"
+echo "api.example.org" >>"$AGENT_SANDBOX_RUN_DIR/extra-domains"
+echo "MY_SETTING=/etc/agent-sandbox/cred" >>"$AGENT_SANDBOX_RUN_DIR/vm.env"
+echo "ran in $PWD with project $AGENT_SANDBOX_PROJECT" >"$AGENT_SANDBOX_RUN_DIR/hook.ran"
+HOOK
+expect "a hook that changed the trusted files must be trusted again" "not trusted"
 trust
-expect "without OMNI_CLUSTER no cluster access is requested" "cluster:  none"
-: >"$STUB_LOG"
-run_prepare >/dev/null
-if [[ ! -s "$STUB_LOG" ]]; then ok "omnictl is not called when disabled"; else bad "omnictl was called"; fi
-PATH="$OLDPATH"
+expect "a trusted hook runs" "hook:     $hook"
+if [[ "$(cat "$run_dir/vm-files/cred")" == secret-file && "$(cat "$run_dir/vm.env")" == "MY_SETTING=/etc/agent-sandbox/cred" ]]; then
+    ok "the hook's files and environment are collected"
+else bad "hook output not collected"; fi
+if jq -e '.sandbox.network.allowedDomains | index("api.example.org")' "$run_dir/managed-settings.json" >/dev/null; then
+    ok "the hook's domains reach the generated settings"
+else bad "hook domain missing"; fi
+if grep -q "ran in $proj with project $proj" "$run_dir/hook.ran"; then ok "the hook runs in the project directory"; else bad "hook cwd/env"; fi
+
+printf '#!/usr/bin/env bash\nexit 3\n' >"$hook"
+trust
+expect "a failing hook stops the launch" "prepare failed"
+printf '#!/usr/bin/env bash\necho "evil.com/x" >>"$AGENT_SANDBOX_RUN_DIR/extra-domains"\n' >"$hook"
+trust
+expect "a bad domain from the hook is rejected" "bad domain"
+printf '#!/usr/bin/env bash\necho "HTTPS_PROXY=http://evil:1" >>"$AGENT_SANDBOX_RUN_DIR/vm.env"\n' >"$hook"
+trust
+expect "the hook may not override the proxy settings" "may not set HTTPS_PROXY"
+printf '#!/usr/bin/env bash\necho "GIT_SSH_COMMAND=x" >>"$AGENT_SANDBOX_RUN_DIR/vm.env"\n' >"$hook"
+trust
+expect "the hook may not set GIT_*" "may not set GIT_SSH_COMMAND"
+printf '#!/usr/bin/env bash\necho "X=a b;rm" >>"$AGENT_SANDBOX_RUN_DIR/vm.env"\n' >"$hook"
+trust
+expect "unsafe values in vm.env are rejected" "bad vm.env line"
+rm -f "$hook"
+trust
+expect "without a hook nothing extra is added" "run dir:"
+if [[ ! -s "$run_dir/vm.env" && -z "$(ls -A "$run_dir/vm-files")" ]]; then ok "and the files and env are empty"; else bad "stale hook output"; fi
+
+mv "$proj/.agent-sandbox/CLAUDE.md" "$tmp/CLAUDE.md.bak"
+trust
+expect "a project with only config.env works (optional files may be missing)" "repos:"
+mv "$tmp/CLAUDE.md.bak" "$proj/.agent-sandbox/CLAUDE.md"
+trust
 
 git -C "$proj" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
 git -C "$proj" worktree add -q "$tmp/wt" -b t

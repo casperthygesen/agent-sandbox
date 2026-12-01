@@ -26,10 +26,6 @@ GITHUB_APP_SOPS=k8s/apps/claude-system/claude-github-app.enc.yaml
 GITHUB_REPOS=talos-gitops
 # extra hosts Claude's sandbox may reach, on top of defaults/managed-settings.json
 EXTRA_DOMAINS="dl.k8s.io get.helm.sh *.fluxcd.io"
-# optional, read-only cluster access through Omni (see below); unset means no cluster access
-OMNI_CLUSTER=homeserver
-KUBE_GROUP=claude-sandbox   # default; system:masters is rejected
-KUBE_TTL=8h                 # default; at most 99h or 9999m
 ```
 
 and optionally `.agent-sandbox/CLAUDE.md` with notes for Claude about the project. Then:
@@ -47,22 +43,28 @@ agent-sandbox reset      # drop the shared tool cache and the sandbox login
 
 The agent can write to the repository, including `.agent-sandbox/`, so the launcher never executes that config. It
 parses only the keys above, with a strict character set, and asks again ("Trust this configuration?") whenever
-`config.env` or `CLAUDE.md` differ from what you last accepted. Read the diff before saying yes: a changed `EXTRA_DOMAINS`
+`config.env`, `CLAUDE.md` or `prepare` differ from what you last accepted. Read the diff before saying yes: a changed `EXTRA_DOMAINS`
 widens what the next run can reach.
 
-## Cluster access (opt-in, Kubernetes only)
+## Project hook (optional)
 
-With `OMNI_CLUSTER` set, the launcher mints a static kubeconfig on the host with your own `omnictl` login
-(`omnictl kubeconfig --service-account --user claude-sandbox --groups $KUBE_GROUP --ttl $KUBE_TTL`) and mounts it read-only. Its
-Kubernetes API host is added to the allowed domains automatically; the file is deleted when the sandbox exits.
+A project can ship `.agent-sandbox/prepare`, a bash script the launcher runs **on your host** (in the project directory,
+after you trusted it) before the sandbox starts. This is how a project adds what only it knows, for example short-lived
+credentials; this tool knows nothing about any particular system. The script gets `AGENT_SANDBOX_PROJECT`,
+`AGENT_SANDBOX_RUN_DIR` and `AGENT_SANDBOX_FILES`, and may write:
 
-Omni does not tie that token's rights to the Reader role: the default group is `system:masters`, which is cluster-admin. The
-rights come only from your cluster's RBAC bindings for `KUBE_GROUP`, so **bind that group to read-only roles first** (for
-example `view`). As a guard, the launcher refuses to start unless `kubectl auth can-i` says no to `* *`, `get secrets`,
-`create pods/exec`, `delete pods` and `patch deployments` for the minted token (and if the API server does not answer).
-The token is static and cannot be revoked before it expires, which is why the default TTL is short.
+| Output | Effect |
+| --- | --- |
+| `$AGENT_SANDBOX_FILES/*` | files, mounted read-only at `/etc/agent-sandbox/` in the VM |
+| `$AGENT_SANDBOX_RUN_DIR/extra-domains` | one allowed domain per line, added to Claude's allowlist |
+| `$AGENT_SANDBOX_RUN_DIR/vm.env` | `KEY=VALUE` lines for the VM's environment |
 
-Not covered: `talosctl` (it would need an Omni service account key inside the VM).
+A non-zero exit stops the launch. The launcher validates every line: domains must look like domains, env keys are upper case,
+values use a safe character set, and `PATH`, `LD_*`, `HOME`, `*_PROXY`, `GH_TOKEN`, `GIT_*`, `NODE_*`, `SSL_*`, `CLAUDE*` and
+`ANTHROPIC*` cannot be set. Everything the hook wrote is deleted when the sandbox exits.
+
+Because the hook runs with your permissions and the agent can edit the repository, it is part of the trust check: the
+launcher prints it and asks again whenever it changes. Read it before answering yes.
 
 ## How it works
 
@@ -81,8 +83,6 @@ Not covered: `talosctl` (it would need an Omni service account key inside the VM
   launcher's config parsing, trust check and file generation. Not yet run: the images, the microVM, bubblewrap inside it,
   and the VM reaching the proxy on the host's `127.0.0.1:8080` (assumes libkrun's TSI shares the host network).
 - **Docs-only assumption:** Claude's sandbox proxy chains to `HTTPS_PROXY`; whether `NO_PROXY` exempts Claude's own traffic is undocumented.
-- **Cluster access is untested against a real Omni.** The `omnictl` flags and the group-to-RBAC mapping come from the CLI
-  reference and source, not from a run; the launcher's guard exists because that mapping is unverified.
 - **`.git` is mostly writable.** `.git/hooks` is write-denied, but `.git/config` is not (`git push -u` needs it), and a
   `core.fsmonitor` or `core.sshCommand` entry would run on the host the next time you use git there. Review
   `git config --local --list` after a session.

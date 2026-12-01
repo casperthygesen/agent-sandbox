@@ -28,9 +28,6 @@ check_host() {
 GITHUB_APP_SOPS=""
 GITHUB_REPOS=""
 EXTRA_DOMAINS=""
-OMNI_CLUSTER=""
-KUBE_GROUP="claude-sandbox"
-KUBE_TTL="8h"
 parse_config() {
     local file="$1" line key val re='^([A-Z_]+)=(.*)$'
     while IFS= read -r line || [[ -n "$line" ]]; do
@@ -44,9 +41,6 @@ parse_config() {
         GITHUB_APP_SOPS) [[ "$val" =~ ^[A-Za-z0-9_./-]+$ && "$val" != /* && "$val" != *..* ]] || die "$file: bad GITHUB_APP_SOPS" ;;
         GITHUB_REPOS) [[ "$val" =~ ^[A-Za-z0-9_.,-]+$ ]] || die "$file: bad GITHUB_REPOS" ;;
         EXTRA_DOMAINS) [[ -z "$val" || "$val" =~ ^(\*\.)?[a-z0-9.-]+(\ (\*\.)?[a-z0-9.-]+)*$ ]] || die "$file: bad EXTRA_DOMAINS" ;;
-        OMNI_CLUSTER) [[ "$val" =~ ^[A-Za-z0-9_.-]+$ ]] || die "$file: bad OMNI_CLUSTER" ;;
-        KUBE_GROUP) [[ "$val" =~ ^[A-Za-z0-9_.:-]+$ && "$val" != system:masters ]] || die "$file: bad KUBE_GROUP" ;;
-        KUBE_TTL) [[ "$val" =~ ^([0-9]{1,2}h|[0-9]{1,4}m)$ ]] || die "$file: bad KUBE_TTL (e.g. 8h or 90m)" ;;
         *) die "$file: unknown key $key" ;;
         esac
         printf -v "$key" '%s' "$val"
@@ -57,7 +51,11 @@ parse_config() {
 # asks again whenever that directory's content differs from what you last accepted.
 confirm_trust() {
     local dir="$1" hash_file="$2" new old
-    new="$(cat "$dir"/config.env "$dir"/CLAUDE.md 2>/dev/null | sha256sum | cut -d' ' -f1)"
+    new="$(
+        for f in config.env CLAUDE.md prepare; do
+            if [[ -f "$dir/$f" ]]; then cat "$dir/$f"; fi
+        done | sha256sum | cut -d' ' -f1
+    )"
     old="$(cat "$hash_file" 2>/dev/null || true)"
     [[ "$new" == "$old" ]] && return 0
     echo "The sandbox config of this project is new or changed since you last accepted it:" >&2
@@ -66,6 +64,10 @@ confirm_trust() {
     if [[ -f "$dir/CLAUDE.md" ]]; then
         echo "----- $dir/CLAUDE.md (project briefing for Claude)" >&2
         cat "$dir/CLAUDE.md" >&2
+    fi
+    if [[ -f "$dir/prepare" ]]; then
+        echo "----- $dir/prepare (runs on YOUR host with your permissions before the sandbox starts)" >&2
+        cat "$dir/prepare" >&2
     fi
     echo "-----" >&2
     local answer=""
@@ -87,30 +89,35 @@ ensure_ca() {
     chmod 0600 "$AGENT_SANDBOX_CA_DIR/ca.key"
 }
 
-# Optional, opt-in (OMNI_CLUSTER): a static kubeconfig that lives KUBE_TTL, minted with your own omnictl login for a read-only
-# group. Omni does not tie that token's Kubernetes rights to the Reader role (the default group is system:masters), so the
-# rights come only from the cluster's RBAC bindings for KUBE_GROUP. Verify them and refuse to start if the token can do much.
-mint_kubeconfig() {
-    local out="$1" verb res answer server
-    need omnictl
-    need kubectl
-    rm -f "$out"
-    omnictl kubeconfig --service-account -c "$OMNI_CLUSTER" --user claude-sandbox --groups "$KUBE_GROUP" \
-        --ttl "$KUBE_TTL" --force --merge=false "$out" >&2 || die "omnictl kubeconfig failed (are you logged in to Omni?)"
-    [[ -s "$out" ]] || die "omnictl wrote no kubeconfig"
-    chmod 0600 "$out"
-    for check in '* *' 'get secrets' 'create pods/exec' 'delete pods' 'patch deployments'; do
-        verb="${check%% *}"
-        res="${check#* }"
-        answer="$(kubectl --kubeconfig "$out" auth can-i "$verb" "$res" --all-namespaces 2>/dev/null || true)"
-        if [[ "$answer" != no ]]; then
-            rm -f "$out"
-            die "refusing to start: the minted token must not be allowed to '$verb $res' (got '${answer:-no answer}'); bind $KUBE_GROUP to read-only roles only"
-        fi
-    done
-    server="$(kubectl --kubeconfig "$out" config view --minify -o jsonpath='{.clusters[0].cluster.server}')"
-    server="${server#*://}"
-    kube_host="${server%%[:/]*}"
+# The project may ship .agent-sandbox/prepare, run on the host with bash after you trusted it. It is how a project adds what
+# only it knows, for example short-lived credentials, without this tool knowing about them. It gets AGENT_SANDBOX_PROJECT,
+# AGENT_SANDBOX_RUN_DIR and AGENT_SANDBOX_FILES and may write:
+#   $AGENT_SANDBOX_FILES/*             files, mounted read-only at /etc/agent-sandbox/ in the VM
+#   $AGENT_SANDBOX_RUN_DIR/extra-domains   one allowed domain per line
+#   $AGENT_SANDBOX_RUN_DIR/vm.env          KEY=VALUE lines for the VM's environment
+# A non-zero exit stops the launch. Everything it wrote is deleted when the sandbox exits.
+run_hook() {
+    local hook="$1" line key val
+    rm -rf "$AGENT_SANDBOX_FILES" "$AGENT_SANDBOX_RUN_DIR/vm.env" "$AGENT_SANDBOX_RUN_DIR/extra-domains"
+    mkdir -p "$AGENT_SANDBOX_FILES"
+    : >"$AGENT_SANDBOX_RUN_DIR/vm.env"
+    : >"$AGENT_SANDBOX_RUN_DIR/extra-domains"
+    [[ -f "$hook" ]] || return 0
+    (cd "$project" && AGENT_SANDBOX_PROJECT="$project" bash "$hook") >&2 || die "$hook failed"
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ -z "$line" ]] && continue
+        [[ "$line" =~ ^(\*\.)?[a-z0-9.-]+$ ]] || die "$hook wrote a bad domain: $line"
+        EXTRA_DOMAINS="$EXTRA_DOMAINS $line"
+    done <"$AGENT_SANDBOX_RUN_DIR/extra-domains"
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ -z "$line" ]] && continue
+        [[ "$line" =~ ^([A-Z][A-Z0-9_]*)=([A-Za-z0-9_./:@,+=-]*)$ ]] || die "$hook wrote a bad vm.env line: $line"
+        key="${BASH_REMATCH[1]}"
+        val="${BASH_REMATCH[2]}"
+        case "$key" in
+        PATH | LD_* | HOME | USER | SHELL | *_PROXY | GH_TOKEN | GIT_* | NODE_* | SSL_* | CLAUDE* | ANTHROPIC*) die "$hook may not set $key" ;;
+        esac
+    done <"$AGENT_SANDBOX_RUN_DIR/vm.env"
 }
 
 # Managed settings = defaults plus the project's extra domains; briefing = defaults plus the project's CLAUDE.md.
@@ -120,7 +127,6 @@ generate_run_files() {
     domains="$(printf '%s' "$EXTRA_DOMAINS" | tr ' ' '\n' | jq -R 'select(length > 0)' | jq -s .)"
     jq --argjson d "$domains" '.sandbox.network.allowedDomains += $d' "$root/defaults/managed-settings.json" \
         >"$AGENT_SANDBOX_RUN_DIR/managed-settings.json"
-    [[ -e "$AGENT_SANDBOX_RUN_DIR/kubeconfig" ]] || : >"$AGENT_SANDBOX_RUN_DIR/kubeconfig"
     cat "$root/defaults/CLAUDE.md" >"$AGENT_SANDBOX_RUN_DIR/CLAUDE.md"
     if [[ -f "$dir/CLAUDE.md" ]]; then
         printf '\n# Project notes\n\n' >>"$AGENT_SANDBOX_RUN_DIR/CLAUDE.md"
@@ -153,24 +159,20 @@ GITHUB_REPOS="${GITHUB_REPOS:-$(basename "$project")}"
 project_id="$(printf '%s' "$project" | sha256sum | cut -c1-8)"
 confirm_trust "$cfg_dir" "$state/trust/$project_id" || exit 1
 
-export AGENT_SANDBOX_KUBECONFIG=""
-export HOST_UID HOST_GID AGENT_SANDBOX_PROJECT AGENT_SANDBOX_CA_DIR AGENT_SANDBOX_TOKEN_DIR AGENT_SANDBOX_RUN_DIR
+export HOST_UID HOST_GID AGENT_SANDBOX_PROJECT AGENT_SANDBOX_CA_DIR AGENT_SANDBOX_TOKEN_DIR AGENT_SANDBOX_RUN_DIR AGENT_SANDBOX_FILES
 HOST_UID="$(id -u)"
 HOST_GID="$(id -g)"
 AGENT_SANDBOX_PROJECT="$project"
 AGENT_SANDBOX_CA_DIR="$data/ca"
 AGENT_SANDBOX_TOKEN_DIR="${XDG_RUNTIME_DIR:-/tmp}/agent-sandbox"
 AGENT_SANDBOX_RUN_DIR="${XDG_RUNTIME_DIR:-/tmp}/agent-sandbox-run/$project_id"
+AGENT_SANDBOX_FILES="$AGENT_SANDBOX_RUN_DIR/vm-files"
 export COMPOSE_PROJECT_NAME="agent-sandbox"
 compose=(podman-compose -f "$root/compose.yaml")
 
-kube_host=""
 mkdir -p "$AGENT_SANDBOX_RUN_DIR"
-rm -f "$AGENT_SANDBOX_RUN_DIR/kubeconfig"
-if [[ -n "$OMNI_CLUSTER" && "$cmd" != build ]]; then
-    mint_kubeconfig "$AGENT_SANDBOX_RUN_DIR/kubeconfig"
-    EXTRA_DOMAINS="$EXTRA_DOMAINS $kube_host"
-    AGENT_SANDBOX_KUBECONFIG=/etc/agent-sandbox/kubeconfig
+if [[ "$cmd" != build ]]; then
+    run_hook "$cfg_dir/prepare"
 fi
 generate_run_files "$cfg_dir"
 if [[ "$cmd" == prepare ]]; then
@@ -178,7 +180,7 @@ if [[ "$cmd" == prepare ]]; then
     echo "sops:     $GITHUB_APP_SOPS"
     echo "repos:    $GITHUB_REPOS"
     echo "run dir:  $AGENT_SANDBOX_RUN_DIR"
-    echo "cluster:  ${OMNI_CLUSTER:-none}${kube_host:+ ($kube_host)}"
+    [[ -f "$cfg_dir/prepare" ]] && echo "hook:     $cfg_dir/prepare"
     exit 0
 fi
 
@@ -203,7 +205,7 @@ shell)
     refresher=$!
     cleanup() {
         kill "$refresher" 2>/dev/null || true
-        rm -f "$AGENT_SANDBOX_RUN_DIR/kubeconfig"
+        rm -rf "$AGENT_SANDBOX_FILES" "$AGENT_SANDBOX_RUN_DIR/vm.env" "$AGENT_SANDBOX_RUN_DIR/extra-domains"
         "${compose[@]}" down >/dev/null 2>&1 || true
     }
     trap cleanup EXIT
