@@ -38,6 +38,8 @@ services:
       # generated for this run from defaults/ and the project's .agent-sandbox/ config; read-only, so the agent cannot edit them
       - ${AGENT_SANDBOX_RUN_DIR}/managed-settings.json:/etc/claude-code/managed-settings.json:ro,z
       - ${AGENT_SANDBOX_RUN_DIR}/CLAUDE.md:/etc/claude-code/CLAUDE.md:ro,z
+      # empty unless the project opts in to cluster access (OMNI_CLUSTER); then a read-only, short-lived kubeconfig
+      - ${AGENT_SANDBOX_RUN_DIR}/kubeconfig:/etc/agent-sandbox/kubeconfig:ro,z
       # the proxy's CA certificate (not its key), so the sandbox trusts the re-signed GitHub connections
       - ${AGENT_SANDBOX_CA_DIR}/ca.crt:/etc/pki/ca-trust/source/anchors/iron-proxy.crt:ro,z
     environment:
@@ -50,6 +52,7 @@ services:
       no_proxy: localhost,127.0.0.1,.anthropic.com,.claude.ai,.claude.com
       NODE_EXTRA_CA_CERTS: /etc/pki/ca-trust/source/anchors/iron-proxy.crt
       # A placeholder: the proxy swaps in the real token. gh uses it directly and git through gh's credential helper.
+      KUBECONFIG: ${AGENT_SANDBOX_KUBECONFIG:-}
       GH_TOKEN: proxy-gh-token
       GIT_CONFIG_COUNT: "1"
       GIT_CONFIG_KEY_0: credential.https://github.com.helper

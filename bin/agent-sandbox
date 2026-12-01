@@ -28,6 +28,9 @@ check_host() {
 GITHUB_APP_SOPS=""
 GITHUB_REPOS=""
 EXTRA_DOMAINS=""
+OMNI_CLUSTER=""
+KUBE_GROUP="claude-sandbox"
+KUBE_TTL="8h"
 parse_config() {
     local file="$1" line key val re='^([A-Z_]+)=(.*)$'
     while IFS= read -r line || [[ -n "$line" ]]; do
@@ -41,6 +44,9 @@ parse_config() {
         GITHUB_APP_SOPS) [[ "$val" =~ ^[A-Za-z0-9_./-]+$ && "$val" != /* && "$val" != *..* ]] || die "$file: bad GITHUB_APP_SOPS" ;;
         GITHUB_REPOS) [[ "$val" =~ ^[A-Za-z0-9_.,-]+$ ]] || die "$file: bad GITHUB_REPOS" ;;
         EXTRA_DOMAINS) [[ -z "$val" || "$val" =~ ^(\*\.)?[a-z0-9.-]+(\ (\*\.)?[a-z0-9.-]+)*$ ]] || die "$file: bad EXTRA_DOMAINS" ;;
+        OMNI_CLUSTER) [[ "$val" =~ ^[A-Za-z0-9_.-]+$ ]] || die "$file: bad OMNI_CLUSTER" ;;
+        KUBE_GROUP) [[ "$val" =~ ^[A-Za-z0-9_.:-]+$ && "$val" != system:masters ]] || die "$file: bad KUBE_GROUP" ;;
+        KUBE_TTL) [[ "$val" =~ ^([0-9]{1,2}h|[0-9]{1,4}m)$ ]] || die "$file: bad KUBE_TTL (e.g. 8h or 90m)" ;;
         *) die "$file: unknown key $key" ;;
         esac
         printf -v "$key" '%s' "$val"
@@ -81,6 +87,32 @@ ensure_ca() {
     chmod 0600 "$AGENT_SANDBOX_CA_DIR/ca.key"
 }
 
+# Optional, opt-in (OMNI_CLUSTER): a static kubeconfig that lives KUBE_TTL, minted with your own omnictl login for a read-only
+# group. Omni does not tie that token's Kubernetes rights to the Reader role (the default group is system:masters), so the
+# rights come only from the cluster's RBAC bindings for KUBE_GROUP. Verify them and refuse to start if the token can do much.
+mint_kubeconfig() {
+    local out="$1" verb res answer server
+    need omnictl
+    need kubectl
+    rm -f "$out"
+    omnictl kubeconfig --service-account -c "$OMNI_CLUSTER" --user claude-sandbox --groups "$KUBE_GROUP" \
+        --ttl "$KUBE_TTL" --force --merge=false "$out" >&2 || die "omnictl kubeconfig failed (are you logged in to Omni?)"
+    [[ -s "$out" ]] || die "omnictl wrote no kubeconfig"
+    chmod 0600 "$out"
+    for check in '* *' 'get secrets' 'create pods/exec' 'delete pods' 'patch deployments'; do
+        verb="${check%% *}"
+        res="${check#* }"
+        answer="$(kubectl --kubeconfig "$out" auth can-i "$verb" "$res" --all-namespaces 2>/dev/null || true)"
+        if [[ "$answer" != no ]]; then
+            rm -f "$out"
+            die "refusing to start: the minted token must not be allowed to '$verb $res' (got '${answer:-no answer}'); bind $KUBE_GROUP to read-only roles only"
+        fi
+    done
+    server="$(kubectl --kubeconfig "$out" config view --minify -o jsonpath='{.clusters[0].cluster.server}')"
+    server="${server#*://}"
+    kube_host="${server%%[:/]*}"
+}
+
 # Managed settings = defaults plus the project's extra domains; briefing = defaults plus the project's CLAUDE.md.
 generate_run_files() {
     local dir="$1" domains
@@ -88,6 +120,7 @@ generate_run_files() {
     domains="$(printf '%s' "$EXTRA_DOMAINS" | tr ' ' '\n' | jq -R 'select(length > 0)' | jq -s .)"
     jq --argjson d "$domains" '.sandbox.network.allowedDomains += $d' "$root/defaults/managed-settings.json" \
         >"$AGENT_SANDBOX_RUN_DIR/managed-settings.json"
+    [[ -e "$AGENT_SANDBOX_RUN_DIR/kubeconfig" ]] || : >"$AGENT_SANDBOX_RUN_DIR/kubeconfig"
     cat "$root/defaults/CLAUDE.md" >"$AGENT_SANDBOX_RUN_DIR/CLAUDE.md"
     if [[ -f "$dir/CLAUDE.md" ]]; then
         printf '\n# Project notes\n\n' >>"$AGENT_SANDBOX_RUN_DIR/CLAUDE.md"
@@ -120,6 +153,7 @@ GITHUB_REPOS="${GITHUB_REPOS:-$(basename "$project")}"
 project_id="$(printf '%s' "$project" | sha256sum | cut -c1-8)"
 confirm_trust "$cfg_dir" "$state/trust/$project_id" || exit 1
 
+export AGENT_SANDBOX_KUBECONFIG=""
 export HOST_UID HOST_GID AGENT_SANDBOX_PROJECT AGENT_SANDBOX_CA_DIR AGENT_SANDBOX_TOKEN_DIR AGENT_SANDBOX_RUN_DIR
 HOST_UID="$(id -u)"
 HOST_GID="$(id -g)"
@@ -130,12 +164,21 @@ AGENT_SANDBOX_RUN_DIR="${XDG_RUNTIME_DIR:-/tmp}/agent-sandbox-run/$project_id"
 export COMPOSE_PROJECT_NAME="agent-sandbox"
 compose=(podman-compose -f "$root/compose.yaml")
 
+kube_host=""
+mkdir -p "$AGENT_SANDBOX_RUN_DIR"
+rm -f "$AGENT_SANDBOX_RUN_DIR/kubeconfig"
+if [[ -n "$OMNI_CLUSTER" && "$cmd" != build ]]; then
+    mint_kubeconfig "$AGENT_SANDBOX_RUN_DIR/kubeconfig"
+    EXTRA_DOMAINS="$EXTRA_DOMAINS $kube_host"
+    AGENT_SANDBOX_KUBECONFIG=/etc/agent-sandbox/kubeconfig
+fi
 generate_run_files "$cfg_dir"
 if [[ "$cmd" == prepare ]]; then
     echo "project:  $project"
     echo "sops:     $GITHUB_APP_SOPS"
     echo "repos:    $GITHUB_REPOS"
     echo "run dir:  $AGENT_SANDBOX_RUN_DIR"
+    echo "cluster:  ${OMNI_CLUSTER:-none}${kube_host:+ ($kube_host)}"
     exit 0
 fi
 
@@ -160,6 +203,7 @@ shell)
     refresher=$!
     cleanup() {
         kill "$refresher" 2>/dev/null || true
+        rm -f "$AGENT_SANDBOX_RUN_DIR/kubeconfig"
         "${compose[@]}" down >/dev/null 2>&1 || true
     }
     trap cleanup EXIT

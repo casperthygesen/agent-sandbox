@@ -72,6 +72,51 @@ config 'GITHUB_APP_SOPS=k8s/link.yaml\n'
 trust
 expect "a symlink out of the repo is rejected" "outside the repository"
 
+# Cluster access (opt-in): omnictl and kubectl are stubs; what matters is what the launcher asks for and when it refuses.
+mkdir -p "$tmp/bin"
+cat >"$tmp/bin/omnictl" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$STUB_LOG"
+out="${*: -1}"
+printf 'apiVersion: v1\nkind: Config\n' >"$out"
+STUB
+cat >"$tmp/bin/kubectl" <<'STUB'
+#!/usr/bin/env bash
+case "$*" in
+*"auth can-i"*) [[ -n "${STUB_NO_ANSWER:-}" ]] && exit 1; echo "${STUB_CAN:-no}"; [[ "${STUB_CAN:-no}" == yes ]] ;;
+*"config view"*) printf 'https://acme.kubernetes.eu.omni.example.io:443' ;;
+esac
+STUB
+chmod +x "$tmp/bin/omnictl" "$tmp/bin/kubectl"
+export STUB_LOG="$tmp/omnictl.log"
+OLDPATH="$PATH"
+PATH="$tmp/bin:$PATH"
+cluster_config='GITHUB_APP_SOPS=k8s/app.enc.yaml\nOMNI_CLUSTER=homeserver\n'
+config "$cluster_config"
+trust
+expect "cluster access is minted for a read-only group" "cluster:  homeserver (acme.kubernetes.eu.omni.example.io)"
+if grep -q -- '--groups claude-sandbox' "$STUB_LOG" && grep -q -- '--ttl 8h' "$STUB_LOG" && ! grep -q system:masters "$STUB_LOG"; then
+    ok "omnictl gets the read-only group and the default ttl, never system:masters"
+else bad "omnictl arguments: $(cat "$STUB_LOG")"; fi
+if [[ -s "$tmp/run/agent-sandbox-run/$id/kubeconfig" ]]; then ok "kubeconfig is written for the VM"; else bad "kubeconfig missing"; fi
+if jq -e '.sandbox.network.allowedDomains | index("acme.kubernetes.eu.omni.example.io")' "$settings" >/dev/null; then
+    ok "the Kubernetes API host is allowed automatically"
+else bad "kube host not in allowedDomains"; fi
+STUB_CAN=yes expect "a token that can do too much is refused" "refusing to start"
+if [[ ! -s "$tmp/run/agent-sandbox-run/$id/kubeconfig" ]]; then ok "the refused kubeconfig is deleted"; else bad "refused kubeconfig was kept"; fi
+STUB_NO_ANSWER=1 expect "no answer from the API server is refused too (fail closed)" "refusing to start"
+config 'GITHUB_APP_SOPS=k8s/app.enc.yaml\nOMNI_CLUSTER=homeserver\nKUBE_GROUP=system:masters\n'
+expect "system:masters is rejected as the group" "bad KUBE_GROUP"
+config 'GITHUB_APP_SOPS=k8s/app.enc.yaml\nOMNI_CLUSTER=homeserver\nKUBE_TTL=8760h\n'
+expect "a long ttl is rejected" "bad KUBE_TTL"
+config 'GITHUB_APP_SOPS=k8s/app.enc.yaml\n'
+trust
+expect "without OMNI_CLUSTER no cluster access is requested" "cluster:  none"
+: >"$STUB_LOG"
+run_prepare >/dev/null
+if [[ ! -s "$STUB_LOG" ]]; then ok "omnictl is not called when disabled"; else bad "omnictl was called"; fi
+PATH="$OLDPATH"
+
 git -C "$proj" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
 git -C "$proj" worktree add -q "$tmp/wt" -b t
 mkdir -p "$tmp/wt/.agent-sandbox"
