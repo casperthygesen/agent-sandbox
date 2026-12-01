@@ -29,7 +29,7 @@ checkout is mounted, so git would not work inside the sandbox.
    claude
    ```
    Give it the task: what to build, which files or apps it touches, how to validate (for example "run
-   `flux-schema validate` and `kustomize build` on what you change"), and "commit in small Conventional Commits, push the
+   the project's validation commands on what you change"), and "commit in small Conventional Commits, push the
    branch and open a PR". It runs without approval prompts; the sandbox is the boundary.
 4. **Leave it running.** Detach with `Ctrl-b d` (inside the VM), and detach the host session with `Ctrl-b d` again.
    Come back with `tmux attach -t sandbox` on the host, then `tmux attach -t work` in the VM.
