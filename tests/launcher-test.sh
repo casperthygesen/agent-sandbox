@@ -59,6 +59,8 @@ config 'GITHUB_APP_SOPS=secrets/app.enc.yaml\nGITHUB_REPOS=my-repo\nEXTRA_DOMAIN
 expect "an unaccepted config is refused" "not trusted"
 trust
 expect "an accepted config is used" "repos:    my-repo"
+expect "the per-project files directory is named after the repository" "files:    $tmp/data/agent-sandbox/files/proj"
+check "and it is private to the user" test "$(stat -c %a "$tmp/data/agent-sandbox/files/proj")" = 700
 
 check "the settings get the default and the project domains, wildcards intact" \
     jq -e '.sandbox.network.allowedDomains | index("github.com") and index("*.example.com") and index("docs.example.org")' \

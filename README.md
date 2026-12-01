@@ -38,6 +38,12 @@ agent-sandbox reset    # delete the tool cache and the sandbox's Claude login
 
 On first start the project's `mise.toml` tools are installed into a cached volume, which takes a few minutes.
 
+### Optional kubeconfig
+
+A file `kubeconfig` in `~/.local/share/agent-sandbox/files/<repository name>/` (created on first run, mode 0700) is mounted
+read-only in the VM, and `KUBECONFIG` points at it. The API server's host must be in `EXTRA_DOMAINS`, since `kubectl` goes through
+the proxy.
+
 ## How it works
 
 - **Network.** The agent sits on an `internal` compose network with no route out. Its only peer is the
@@ -48,6 +54,10 @@ On first start the project's `mise.toml` tools are installed into a cached volum
 - **Token.** The VM has the placeholder `GH_TOKEN=proxy-gh-token`; the proxy swaps in the real token on requests to GitHub. The
   host mints it with `libexec/github-token`, limited to `GITHUB_REPOS`, and refreshes it every 30 minutes. The VM also gets the
   proxy's `ca.crt`, never its key.
+- **Signed commits.** A GitHub App cannot register a signing key, so `git push` would leave commits unsigned. Claude publishes
+  with `push-signed` instead: it recreates the branch's new commits through the GitHub API with the App's token (keeping file modes,
+  deletions and symlinks), and GitHub signs them as the App's bot. The local branch is then moved onto the signed commits.
+  Authors and dates of the local commits are not kept; `Co-Authored-By` trailers are.
 - **Policy.** The managed settings and the briefing are generated per run from `defaults/` plus the project config, and mounted
   read-only at `/etc/claude-code/`.
 - **Trust.** The agent can write `.agent-sandbox/`, so the launcher reads only the three keys above, validated, and asks
@@ -57,9 +67,11 @@ On first start the project's `mise.toml` tools are installed into a cached volum
 ## Limits
 
 - Your own shell in the VM has the same network as Claude: the proxy, nothing around it.
-- `.git/hooks` is write-denied, but `.git/config` is not (`git push -u` needs it), and a `core.fsmonitor` or `core.sshCommand`
-  entry would run on the host the next time you use git there. Check `git config --local --list` after a session.
-- No cluster access: the VM has no kubeconfig and no age key, so Claude validates offline with the project's tools.
+- `.git/hooks` is write-denied, but `.git/config` is not (git writes the upstream branch there), and a `core.fsmonitor` or
+  `core.sshCommand` entry would run on the host the next time you use git there. Check `git config --local --list` after a session.
+- `git push` still works and leaves commits unsigned; only the briefing steers Claude to `push-signed`. To enforce signatures, add
+  a "Require signed commits" rule for the branches in GitHub.
+- The VM has no age key, and no kubeconfig unless you provide one. The agent can read the kubeconfig: make it short-lived and read-only.
 - The proxy re-signs HTTPS, so a tool must trust its CA. The entrypoint sets `SSL_CERT_FILE`, `GIT_SSL_CAINFO` and
   `NODE_EXTRA_CA_CERTS`; a tool with its own CA setting (Python's `requests`, `pip`) needs its variable added.
 - A microVM is not a perfect boundary, see the [libkrun security model](https://github.com/containers/libkrun/discussions/538).

@@ -13,8 +13,8 @@ Have Claude implement a feature on a branch of a local checkout, unattended. Ins
    agent-sandbox
    ```
 3. **In the VM, run `claude` inside tmux** (it asks you to log in once). Say what to build, how to validate (the project's
-   linters or validation script) and to commit in small Conventional Commits, push the branch and open a PR. There are no
-   approval prompts; the network and the mounts are the boundary.
+   linters or validation script) and to commit in small Conventional Commits, publish them with `push-signed` and open a PR.
+   There are no approval prompts; the network and the mounts are the boundary.
    ```bash
    tmux new -s work
    claude
@@ -45,6 +45,6 @@ curl -sS -m 10 -o /dev/null -w '%{http_code}\n' https://example.com
 | --- | --- |
 | `crun-krun is not installed` | `rpm -q crun-krun`; install it |
 | `CONNECT tunnel failed, response 403` for a host you need | not on the allowlist: find it as `"action":"reject"` in `podman logs agent-sandbox_proxy_1`, add it to `EXTRA_DOMAINS` |
-| `git push` gets 401 or 403 | the token is not swapped, or the GitHub App has no write access to the repository |
+| `push-signed` or `git push` gets 401 or 403 | the token is not swapped, or the GitHub App has no write access to the repository |
 | `UnknownIssuer` or `self-signed certificate` | a tool ignores the CA bundle the entrypoint sets up; a start-up warning says if the CA file is missing |
 | Claude refuses to start | its sandbox cannot create namespaces in the VM; the error says why |
