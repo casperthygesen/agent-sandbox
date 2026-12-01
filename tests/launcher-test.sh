@@ -62,12 +62,11 @@ expect "an accepted config is used" "repos:    my-repo"
 expect "the per-project files directory is named after the repository" "files:    $tmp/data/agent-sandbox/files/proj"
 check "and it is private to the user" test "$(stat -c %a "$tmp/data/agent-sandbox/files/proj")" = 700
 
-check "the settings get the default and the project domains, wildcards intact" \
-    jq -e '.sandbox.network.allowedDomains | index("github.com") and index("*.example.com") and index("docs.example.org")' \
-    "$run/managed-settings.json"
-check "the proxy allowlist is those same domains, ahead of the secrets transform" \
-    jq -e '(.transforms | map(.name)) == ["allowlist", "secrets"] and (.transforms[0].config.domains | index("github.com") and index("*.example.com"))' \
+check "the proxy allowlist is the default and the project domains, wildcards intact, ahead of the secrets transform" \
+    jq -e '(.transforms | map(.name)) == ["allowlist", "secrets"] and (.transforms[0].config.domains | index("github.com") and index("*.example.com") and index("docs.example.org"))' \
     "$run/iron-proxy.json"
+check "the settings list no domains: the proxy is the only allowlist" \
+    jq -e '.sandbox.network == null and .sandbox.enabled == true' "$run/managed-settings.json"
 briefing="$(<"$run/CLAUDE.md")"
 if [[ "$briefing" == *"This sandbox"* && "$briefing" == *"Validate with the linters."* ]]; then
     ok "the briefing is the default plus the project notes"

@@ -118,18 +118,17 @@ valid_host() {
     made_of "$h" '[a-z0-9.-]' && [[ "$h" == *.* && "$h" != .* && "$h" != *. && "$h" != *..* && "$h" != -* ]]
 }
 
-# Writes the allowed domains into both files: the project's base list, then the hosts saved for the repository, then this run's.
-# The containers mount the files, so they are rewritten in place: a rename would leave the mounts on the old copy.
+# Writes the allowlist into the proxy config: the base list (the proxy's defaults and EXTRA_DOMAINS), then the hosts saved for the
+# repository, then this run's. The proxy is the only allowlist: the managed settings list no domains. The proxy container mounts the
+# file, so it is rewritten in place: a rename would leave the mount on the old copy.
 apply_domains() {
     local run="$AGENT_SANDBOX_RUN_DIR" list
     list="$(list_hosts "$run/base-domains" "$SAVED_DOMAINS" "$RUNTIME_DOMAINS" |
         jq -R -s -c 'split("\n") | map(select(length > 0)) | reduce .[] as $d ([]; if index($d) then . else . + [$d] end)')"
-    jq --argjson d "$list" '.sandbox.network.allowedDomains = $d' "$root/defaults/managed-settings.json" >"$run/managed-settings.new"
-    jq --argjson d "$list" '.transforms = [{name: "allowlist", config: {domains: $d}}] + .transforms' \
+    jq --argjson d "$list" '.transforms |= map(if .name == "allowlist" then .config.domains = $d else . end)' \
         "$root/proxy/iron-proxy.json" >"$run/iron-proxy.new"
-    cat "$run/managed-settings.new" >"$run/managed-settings.json"
     cat "$run/iron-proxy.new" >"$run/iron-proxy.json"
-    rm -f "$run/managed-settings.new" "$run/iron-proxy.new"
+    rm -f "$run/iron-proxy.new"
 }
 
 # True if the proxy container belongs to this project.
@@ -307,17 +306,18 @@ ensure_ca() {
     chmod 0600 "$AGENT_SANDBOX_CA_DIR/ca.key"
 }
 
-# The allowed domains (defaults plus the project's, then the ones added with `allow`) go into both the Claude settings and the proxy
-# config. The first two are the base list, which `allow` and `revoke` never touch.
+# The allowed domains (the proxy's defaults plus the project's, then the ones added with `allow`) go into the proxy config. The first
+# two are the base list, which `allow` and `revoke` never touch.
 generate_run_files() {
     local dir="$1" run="$AGENT_SANDBOX_RUN_DIR" extra=()
     mkdir -p "$run"
     read -ra extra <<<"$EXTRA_DOMAINS"
     {
-        jq -r '.sandbox.network.allowedDomains[]' "$root/defaults/managed-settings.json"
+        jq -r '.transforms[] | select(.name == "allowlist") | .config.domains[]' "$root/proxy/iron-proxy.json"
         if [[ "${#extra[@]}" -gt 0 ]]; then printf '%s\n' "${extra[@]}"; fi
     } >"$run/base-domains"
     apply_domains
+    cat "$root/defaults/managed-settings.json" >"$run/managed-settings.json"
     cat "$root/defaults/CLAUDE.md" >"$run/CLAUDE.md"
     if [[ -f "$dir/CLAUDE.md" ]]; then
         {

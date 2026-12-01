@@ -74,7 +74,6 @@ management_from_vm() {
     podman run --rm --network agent-sandbox-internal "$client_image" -sS -m 5 -X POST --noproxy '*' http://proxy:9092/v1/reload
 }
 
-in_run_files() { jq -e --arg h "$1" '.sandbox.network.allowedDomains | index($h)' "$AGENT_SANDBOX_RUN_DIR/managed-settings.json"; }
 in_proxy_config() { jq -e --arg h "$1" '.transforms[0].config.domains | index($h)' "$AGENT_SANDBOX_RUN_DIR/iron-proxy.json"; }
 
 # The launcher's start, without the VM: run files, then the proxy.
@@ -116,14 +115,13 @@ refuse "the management API is not reachable from the VM's network" management_fr
 
 has "allow adds the host to the running sandbox" "allowed $extra_host" launch allow "$extra_host"
 check "the host is reachable at once, without a restart" via_proxy "$extra_url"
-check "the Claude settings list it" in_run_files "$extra_host"
+check "the Claude settings stay free of domains" jq -e '.sandbox.network == null' "$AGENT_SANDBOX_RUN_DIR/managed-settings.json"
 check "the proxy config lists it" in_proxy_config "$extra_host"
 has "allowed shows it for this run" "$extra_host" launch allowed
 lacks "pending no longer lists it" "$extra_host" launch pending
 
 has "revoke removes it" "revoked $extra_host" launch revoke "$extra_host"
 has "the host is refused again" "403" via_proxy "$extra_url"
-refuse "the Claude settings no longer list it" in_run_files "$extra_host"
 refuse "the proxy config no longer lists it" in_proxy_config "$extra_host"
 has "a host from the project config cannot be revoked" "project config" launch revoke github.com
 
