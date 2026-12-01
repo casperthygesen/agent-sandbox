@@ -5,18 +5,27 @@ services:
   proxy:
     build:
       context: ./proxy
-    # Reached by the agent as http://proxy:8080 on the compose network. Not the host network: under libkrun the VM's sockets
-    # live in the container's own network namespace, so the host's 127.0.0.1 is not reachable from it.
+    # Reached by the agent as http://proxy:8080 on the internal network, the agent's only route. This is the one place with
+    # outbound access ("outbound" network), and it enforces the allowlist.
+    networks:
+      - internal
+      - outbound
     # keep-id and your UID let it read the 0600 CA key; nothing else of yours is mounted.
     user: "${HOST_UID}:${HOST_GID}"
     userns_mode: keep-id
     volumes:
       - ${AGENT_SANDBOX_CA_DIR}:/ca:ro,z
       - ${AGENT_SANDBOX_TOKEN_DIR}:/run/tg-sandbox:ro,z
+      # generated for this run: proxy/iron-proxy.yaml with the allowlist from the managed settings
+      - ${AGENT_SANDBOX_RUN_DIR}/iron-proxy.yaml:/etc/iron-proxy/config.yaml:ro,z
 
   agent:
     depends_on:
       - proxy
+    # Internal network: no route to the internet, only to the proxy. libkrun's networking (TSI) bypasses network namespaces,
+    # so neither bubblewrap nor Claude's sandbox can isolate the network inside the VM; this is what does.
+    networks:
+      - internal
     annotations:
       run.oci.handler: krun
       krun.ram_mib: "4096"
@@ -45,9 +54,9 @@ services:
       HTTP_PROXY: http://proxy:8080
       https_proxy: http://proxy:8080
       http_proxy: http://proxy:8080
-      # Only GitHub needs the proxy; Claude's own traffic skips it so it is not re-signed.
-      NO_PROXY: localhost,127.0.0.1,.anthropic.com,.claude.ai,.claude.com
-      no_proxy: localhost,127.0.0.1,.anthropic.com,.claude.ai,.claude.com
+      # Everything goes through the proxy, Claude's own traffic too: there is no other route out.
+      NO_PROXY: localhost,127.0.0.1
+      no_proxy: localhost,127.0.0.1
       NODE_EXTRA_CA_CERTS: /etc/pki/ca-trust/source/anchors/iron-proxy.crt
       # A placeholder: the proxy swaps in the real token. gh uses it directly and git through gh's credential helper.
       GH_TOKEN: proxy-gh-token
@@ -57,6 +66,11 @@ services:
     working_dir: /app
     stdin_open: true
     tty: true
+
+networks:
+  internal:
+    internal: true
+  outbound: {}
 
 volumes:
   agent-sandbox-mise:

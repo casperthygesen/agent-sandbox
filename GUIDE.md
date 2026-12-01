@@ -58,7 +58,7 @@ checkout is mounted, so git would not work inside the sandbox.
 - **Can:** edit the checkout, run the repo's offline tools (mise installs them from `mise.toml` on first start), commit, push
   the branch and open a PR. The GitHub token is limited to this repository and never enters the VM.
 - **Cannot:** reach the cluster, decrypt sops files (no age key), read your home directory, write `.git/hooks`, or reach
-  hosts outside the allowlist (`defaults/managed-settings.json` plus `EXTRA_DOMAINS`). A command that needs one fails with a network error.
+  hosts outside the allowlist (`defaults/managed-settings.json` plus `EXTRA_DOMAINS`). A command that needs one fails with a network error, in your own shell too (see the proxy log for the host name).
 - **A host is missing:** add it to `EXTRA_DOMAINS` in the project's `.agent-sandbox/config.env`, then restart the sandbox (the launcher asks you to trust the changed config).
 
 ## When something fails
