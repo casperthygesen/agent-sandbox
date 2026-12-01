@@ -21,6 +21,8 @@ RUN groupadd -g "${HOST_GID}" appuser \
 
 USER appuser
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# `agent-sandbox update` sets this to the current time: layers above (packages, user) stay cached, this install is redone.
+ARG REFRESH=0
 RUN curl -fsSL https://mise.run | sh \
  && curl -fsSL https://claude.ai/install.sh | bash
 # hadolint ignore=DL3002
