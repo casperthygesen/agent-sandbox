@@ -11,7 +11,7 @@ Needs Fedora with `/dev/kvm`, `podman-compose`, `crun-krun` (libkrun >= 1.8), an
 and your age key.
 
 ```bash
-git clone https://github.com/caspertthygesen/agent-sandbox ~/src/agent-sandbox
+git clone https://github.com/casperthygesen/agent-sandbox ~/src/agent-sandbox
 ln -s ~/src/agent-sandbox/bin/agent-sandbox ~/.local/bin/agent-sandbox
 ```
 
