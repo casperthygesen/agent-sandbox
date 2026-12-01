@@ -6,6 +6,10 @@
 #   agent-sandbox update    pull this tool and refresh the images (new Claude Code, newer base image)
 #   agent-sandbox prepare   validate the project config and generate the run files, start nothing
 #   agent-sandbox reset     delete the tool cache and Claude login volumes
+#   agent-sandbox allow [--save] [--yes] <host>...   let the running sandbox reach a host (--save: from every start)
+#   agent-sandbox revoke <host>...                   take back a host added with allow
+#   agent-sandbox allowed   list the allowed hosts and where each comes from
+#   agent-sandbox pending   list the hosts the proxy refused
 set -euo pipefail
 
 root="$(dirname "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")")"
@@ -50,11 +54,14 @@ stop_stack() {
 }
 
 # The agent's network has no route out. The proxy is its only peer and the only container that also joins the outbound network.
-# keep-id and your UID let the proxy read the 0600 CA key.
+# keep-id and your UID let the proxy read the 0600 CA key. The proxy's management API listens on its loopback only, which the VM
+# cannot reach, and its key exists only in the proxy's environment: `allow` reloads the proxy through `podman exec`.
 start_proxy() {
+    IRON_MANAGEMENT_API_KEY="$(openssl rand -hex 32)"
+    export IRON_MANAGEMENT_API_KEY
     podman network create --internal agent-sandbox-internal >/dev/null
     podman network create agent-sandbox-outbound >/dev/null
-    podman run -d --name agent-sandbox-proxy \
+    podman run -d --name agent-sandbox-proxy --label "agent-sandbox.project=$project_id" -e IRON_MANAGEMENT_API_KEY \
         --network agent-sandbox-internal:alias=proxy --network agent-sandbox-outbound \
         --user "$HOST_UID:$HOST_GID" --userns keep-id \
         -v "$AGENT_SANDBOX_CA_DIR:/ca:ro,z" \
@@ -80,6 +87,149 @@ run_agent() {
 
 # True if $1 is not empty and made only of characters matching the bracket expression $2.
 made_of() { [[ -n "$1" && -z "${1//$2/}" ]]; }
+
+# Host-side locations for the repository at $1. None of them is visible to the VM except the files mounted from the run directory.
+# AGENT_SANDBOX_RUNTIME_DIR moves the token and run directories off XDG_RUNTIME_DIR, which podman uses too.
+project_paths() {
+    local hash runtime="${AGENT_SANDBOX_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-/tmp}}"
+    hash="$(printf '%s' "$1" | sha256sum)"
+    project_id="${hash:0:8}"
+    repo_name="$(basename "$1")"
+    AGENT_SANDBOX_PROJECT="$1"
+    AGENT_SANDBOX_CA_DIR="$data/ca"
+    AGENT_SANDBOX_TOKEN_DIR="$runtime/agent-sandbox"
+    AGENT_SANDBOX_RUN_DIR="$runtime/agent-sandbox-run/$project_id"
+    AGENT_SANDBOX_FILES_DIR="$data/files/$repo_name"
+    SAVED_DOMAINS="$data/allow/$repo_name"
+    RUNTIME_DOMAINS="$AGENT_SANDBOX_RUN_DIR/runtime-domains"
+}
+
+# Prints the lines of the files that exist.
+list_hosts() {
+    local f
+    for f in "$@"; do
+        if [[ -f "$f" ]]; then cat "$f"; fi
+    done
+}
+
+# A host name or IP, optionally with a leading "*." for its subdomains, of at least two labels.
+valid_host() {
+    local h="${1#\*.}"
+    made_of "$h" '[a-z0-9.-]' && [[ "$h" == *.* && "$h" != .* && "$h" != *. && "$h" != *..* && "$h" != -* ]]
+}
+
+# Writes the allowed domains into both files: the project's base list, then the hosts saved for the repository, then this run's.
+# The containers mount the files, so they are rewritten in place: a rename would leave the mounts on the old copy.
+apply_domains() {
+    local run="$AGENT_SANDBOX_RUN_DIR" list
+    list="$(list_hosts "$run/base-domains" "$SAVED_DOMAINS" "$RUNTIME_DOMAINS" |
+        jq -R -s -c 'split("\n") | map(select(length > 0)) | reduce .[] as $d ([]; if index($d) then . else . + [$d] end)')"
+    jq --argjson d "$list" '.sandbox.network.allowedDomains = $d' "$root/defaults/managed-settings.json" >"$run/managed-settings.new"
+    jq --argjson d "$list" '.transforms = [{name: "allowlist", config: {domains: $d}}] + .transforms' \
+        "$root/proxy/iron-proxy.json" >"$run/iron-proxy.new"
+    cat "$run/managed-settings.new" >"$run/managed-settings.json"
+    cat "$run/iron-proxy.new" >"$run/iron-proxy.json"
+    rm -f "$run/managed-settings.new" "$run/iron-proxy.new"
+}
+
+# True if the proxy container belongs to this project.
+proxy_running() {
+    need podman
+    podman container exists agent-sandbox-proxy &&
+        [[ "$(podman inspect --format '{{index .Config.Labels "agent-sandbox.project"}}' agent-sandbox-proxy)" == "$project_id" ]]
+}
+
+# The key is in the proxy's environment, so the shell inside the container expands it.
+reload_proxy() {
+    # shellcheck disable=SC2016
+    podman exec agent-sandbox-proxy sh -c \
+        'wget -q -O /dev/null --header "Authorization: Bearer $IRON_MANAGEMENT_API_KEY" --post-data "" http://127.0.0.1:9092/v1/reload' ||
+        die "the proxy did not reload"
+}
+
+# allow/revoke [--save] [--yes] <host>...: change the hosts the running sandbox may reach.
+change_hosts() {
+    local action="$1" arg host answer="" f target base="$AGENT_SANDBOX_RUN_DIR/base-domains" save=0 yes=0 running=0 removed hosts=()
+    shift
+    for arg in "$@"; do
+        case "$arg" in
+        --save) save=1 ;;
+        --yes) yes=1 ;;
+        -*) die "unknown option $arg" ;;
+        *) hosts+=("$arg") ;;
+        esac
+    done
+    ((${#hosts[@]})) || die "usage: ${0##*/} $action [--save] [--yes] <host>..."
+    for host in "${hosts[@]}"; do
+        valid_host "$host" || die "not a usable host: $host (letters, digits, dots and hyphens, two labels at least, optional leading *.)"
+        if [[ "$action" == allow && "$host" == \** && "$yes" -eq 0 ]]; then
+            read -r -p "$host lets every subdomain through. Allow it? [y/N] " answer </dev/tty || true
+            [[ "$answer" == [yY] ]] || die "not allowed"
+        fi
+    done
+    if proxy_running; then running=1; fi
+    if [[ "$action" == allow && "$save" -eq 0 && "$running" -eq 0 ]]; then
+        die "no sandbox is running for this project: start it, or use --save to allow the host from the next start"
+    fi
+    mkdir -p "$(dirname "$SAVED_DOMAINS")"
+    for host in "${hosts[@]}"; do
+        if [[ "$action" == allow ]]; then
+            if [[ -f "$base" ]] && grep -qxF "$host" "$base"; then
+                echo "$host: already allowed by the project config"
+                continue
+            fi
+            target="$RUNTIME_DOMAINS"
+            if [[ "$save" -eq 1 ]]; then target="$SAVED_DOMAINS"; fi
+            if [[ ! -f "$target" ]] || ! grep -qxF "$host" "$target"; then printf '%s\n' "$host" >>"$target"; fi
+            echo "allowed $host"
+        else
+            removed=0
+            for f in "$RUNTIME_DOMAINS" "$SAVED_DOMAINS"; do
+                if [[ -f "$f" ]] && grep -qxF "$host" "$f"; then
+                    grep -vxF "$host" "$f" >"$f.new" || true
+                    cat "$f.new" >"$f"
+                    rm -f "$f.new"
+                    removed=1
+                fi
+            done
+            if [[ "$removed" -eq 1 ]]; then
+                echo "revoked $host"
+            elif [[ -f "$base" ]] && grep -qxF "$host" "$base"; then
+                die "$host comes from the project config or the defaults: edit .agent-sandbox/config.env"
+            else
+                die "$host was not allowed with this command"
+            fi
+        fi
+    done
+    if [[ "$running" -eq 1 ]]; then
+        apply_domains
+        reload_proxy
+    fi
+}
+
+show_allowed() {
+    local run="$AGENT_SANDBOX_RUN_DIR"
+    echo "project config and defaults:"
+    list_hosts "$run/base-domains" | sed 's/^/  /'
+    echo "saved for this repository:"
+    list_hosts "$SAVED_DOMAINS" | sed 's/^/  /'
+    echo "this run only:"
+    list_hosts "$RUNTIME_DOMAINS" | sed 's/^/  /'
+}
+
+# Hosts the proxy refused, most often first, without the ones allowed since.
+show_pending() {
+    local allowed
+    proxy_running || die "no sandbox is running for this project"
+    allowed="$(list_hosts "$AGENT_SANDBOX_RUN_DIR/base-domains" "$SAVED_DOMAINS" "$RUNTIME_DOMAINS")"
+    podman logs agent-sandbox-proxy 2>&1 |
+        jq -R -r --arg allowed "$allowed" '
+            ($allowed | split("\n")) as $a
+            | fromjson? | select((.audit.action // "") == "reject")
+            | .audit.host | sub(":[0-9]+$"; "")
+            | select(. as $h | $a | index($h) | not)' |
+        sort | uniq -c | sort -rn
+}
 
 # The config is in the repository, which the agent can write: read it as data, never source it.
 GITHUB_APP_SOPS=""
@@ -157,15 +307,17 @@ ensure_ca() {
     chmod 0600 "$AGENT_SANDBOX_CA_DIR/ca.key"
 }
 
-# The allowed domains (defaults plus the project's) go into both the Claude settings and the proxy config.
+# The allowed domains (defaults plus the project's, then the ones added with `allow`) go into both the Claude settings and the proxy
+# config. The first two are the base list, which `allow` and `revoke` never touch.
 generate_run_files() {
-    local dir="$1" run="$AGENT_SANDBOX_RUN_DIR"
+    local dir="$1" run="$AGENT_SANDBOX_RUN_DIR" extra=()
     mkdir -p "$run"
-    jq --arg extra "$EXTRA_DOMAINS" '.sandbox.network.allowedDomains += ($extra | split(" ") | map(select(length > 0)))' \
-        "$root/defaults/managed-settings.json" >"$run/managed-settings.json"
-    jq --slurpfile s "$run/managed-settings.json" \
-        '.transforms = [{name: "allowlist", config: {domains: $s[0].sandbox.network.allowedDomains}}] + .transforms' \
-        "$root/proxy/iron-proxy.json" >"$run/iron-proxy.json"
+    read -ra extra <<<"$EXTRA_DOMAINS"
+    {
+        jq -r '.sandbox.network.allowedDomains[]' "$root/defaults/managed-settings.json"
+        if [[ "${#extra[@]}" -gt 0 ]]; then printf '%s\n' "${extra[@]}"; fi
+    } >"$run/base-domains"
+    apply_domains
     cat "$root/defaults/CLAUDE.md" >"$run/CLAUDE.md"
     if [[ -f "$dir/CLAUDE.md" ]]; then
         {
@@ -175,8 +327,23 @@ generate_run_files() {
     fi
 }
 
+# Sourced by the tests: the functions only.
+[[ "${BASH_SOURCE[0]}" == "$0" ]] || return 0
+
 cmd="${1:-shell}"
 case "$cmd" in
+allow | revoke | allowed | pending)
+    need git
+    need jq
+    project="$(git rev-parse --show-toplevel 2>/dev/null)" || die "run this inside a git repository"
+    project_paths "$project"
+    case "$cmd" in
+    allowed) show_allowed ;;
+    pending) show_pending ;;
+    *) change_hosts "$cmd" "${@:2}" ;;
+    esac
+    exit 0
+    ;;
 update)
     git -C "$root" pull --ff-only
     refresh="$(date +%s)"
@@ -188,7 +355,7 @@ reset)
     exit 0
     ;;
 shell | build | prepare) ;;
-*) die "usage: ${0##*/} [shell|build|update|prepare|reset]" ;;
+*) die "usage: ${0##*/} [shell|build|update|prepare|reset|allow|revoke|allowed|pending]" ;;
 esac
 
 need git
@@ -213,18 +380,14 @@ else
     done
 fi
 
-project_hash="$(printf '%s' "$project" | sha256sum)"
-project_id="${project_hash:0:8}"
+project_paths "$project"
 confirm_trust "$cfg_dir" "$state/trust/$project_id" || exit 1
 
-AGENT_SANDBOX_PROJECT="$project"
-AGENT_SANDBOX_CA_DIR="$data/ca"
-AGENT_SANDBOX_TOKEN_DIR="${XDG_RUNTIME_DIR:-/tmp}/agent-sandbox"
-AGENT_SANDBOX_RUN_DIR="${XDG_RUNTIME_DIR:-/tmp}/agent-sandbox-run/$project_id"
-AGENT_SANDBOX_FILES_DIR="$data/files/$repo_name"
 mkdir -p "$AGENT_SANDBOX_FILES_DIR"
 chmod 0700 "$AGENT_SANDBOX_FILES_DIR"
 
+# Hosts added with `allow` last for one run.
+if [[ "$cmd" == shell ]]; then rm -f "$RUNTIME_DOMAINS"; fi
 generate_run_files "$cfg_dir"
 if [[ "$cmd" == prepare ]]; then
     echo "project:  $project"
