@@ -51,7 +51,7 @@ drive set-option -t "$session" status off
     sleep 2
     beat "# on the host, in the project"
     beat "uname -r"
-    beat "agent-sandbox" 1
+    beat "agent-sandbox --quiet" 1
     wait_for "appuser@" 300
     sleep 2
     beat "# a microVM: its own kernel"
