@@ -5,6 +5,8 @@ libkrun microVM that sees only the current git repository, reaches only the host
 Based on
 [Sandbox AI coding agents with microVMs on Fedora Linux](https://fedoramagazine.org/sandbox-ai-coding-agents-with-microvms-on-fedora-linux/).
 
+![agent-sandbox in use](docs/demo.gif)
+
 ## The problem
 
 An agent is most useful when it runs unattended, and that means no approval prompts. Then everything it can reach is exposed: your
