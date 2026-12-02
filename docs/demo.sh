@@ -78,8 +78,8 @@ play() {
         beat sandbox "# the token is a placeholder; the proxy swaps in the real one"
         beat sandbox "echo \$GH_TOKEN"
         beat sandbox "# only allowlisted hosts are reachable"
-        beat sandbox "curl -sSI https://api.github.com | head -1"
-        beat sandbox "curl -sSI https://example.com | head -1" 3
+        beat sandbox "curl -sS -o /dev/null -w '%{http_code}\n' https://api.github.com"
+        beat sandbox "curl -sS -o /dev/null -w '%{http_code}\n' https://example.com" 3
         beat sandbox "# a change from a prompt, published as a signed commit" 1
         type_line sandbox "claude -p --model haiku --permission-mode bypassPermissions 'add a blank line to the README, commit and push-signed'"
         wait_for sandbox "signed by GitHub" 900
