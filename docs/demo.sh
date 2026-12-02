@@ -43,26 +43,19 @@ beat() {
     sleep "${2:-2}"
 }
 
-if tmux has-session -t sandbox 2>/dev/null; then
-    echo "a tmux session named 'sandbox' exists; the demo creates one" >&2
-    exit 1
-fi
-
 drive kill-session -t "$session" 2>/dev/null || true
-drive new-session -d -s "$session" -n demo -x 120 -y 26 -c "$PWD" "env -u TMUX PS1='\$ ' bash --norc -i"
+drive new-session -d -s "$session" -n demo -x 120 -y 26 -c "$PWD" "PS1='\$ ' bash --norc -i"
 drive set-option -t "$session" status off
 
 (
     sleep 2
     beat "# on the host, in the project"
     beat "uname -r"
-    beat "tmux new -s sandbox"
     beat "agent-sandbox" 1
     wait_for "appuser@" 300
     sleep 2
     beat "# a microVM: its own kernel"
     beat "uname -r"
-    beat "tmux new -s work"
     beat "PS1='\$ '" 1
     beat "# the token is a placeholder; the proxy swaps in the real one"
     beat "echo \$GH_TOKEN"
@@ -75,10 +68,7 @@ drive set-option -t "$session" status off
     wait_for "signed by GitHub" 900
     sleep 6
     beat "/exit" 3
-    beat "tmux detach"
-    beat "tmux ls" 3
     beat "exit" 8
-    beat "exit" 3
     drive kill-session -t "$session"
 ) &
 
