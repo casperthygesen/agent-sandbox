@@ -13,9 +13,15 @@ session=agent-sandbox-demo
 screen() { tmux capture-pane -p -t "$session:$1"; }
 
 wait_for() {
-    local window="$1" text="$2" seconds="$3" i
+    local window="$1" text="$2" seconds="$3" i content
     for ((i = 0; i < seconds; i++)); do
-        if [[ "$(screen "$window")" == *"$text"* ]]; then return 0; fi
+        content="$(screen "$window")"
+        if [[ "$content" == *"$text"* ]]; then return 0; fi
+        if [[ "$content" == *"[exited]"* ]]; then
+            echo "$window exited before showing '$text'; its output:" >&2
+            echo "$content" >&2
+            return 1
+        fi
         sleep 1
     done
     echo "timed out after ${seconds}s waiting for '$text' in $window" >&2
@@ -42,7 +48,7 @@ prepare() {
     tmux kill-session -t "$session" 2>/dev/null || true
     tmux new-session -d -s "$session" -n host -x 100 -y 26 -c "$PWD"
     tmux set-option -t "$session" status off
-    tmux new-window -t "$session" -n sandbox -c "$PWD" agent-sandbox
+    tmux new-window -t "$session" -n sandbox -c "$PWD" 'agent-sandbox; echo "[exited]"; sleep 3600'
     wait_for sandbox "appuser@" 600
     type_line sandbox "code() { curl -sS -m 10 -o /dev/null -w '%{http_code}' \"\$1\"; echo; }; clear"
     type_line host "PS1='\$ '; clear"
