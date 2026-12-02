@@ -1,99 +1,85 @@
 #!/usr/bin/env bash
 # Plays the README demo without typing: tmux sends the keystrokes while you record the terminal.
 #
-#   1. In a throwaway branch of a project with .agent-sandbox/, run `docs/demo.sh prepare` (starts the sandbox off camera).
-#   2. Open Ghostty with: ghostty --window-width=120 --window-height=26 --font-size=16 \
-#        --window-decoration=false --background-opacity=1
-#      and run `docs/demo.sh play` there. Start the Spectacle screen recording on that window first.
-#   3. Convert: ffmpeg -i recording.webm -vf "fps=12,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle" docs/demo.gif
+# Run it from a project that already works with `agent-sandbox`, on a branch that does not exist on GitHub yet, in a terminal
+# of 120x26 characters, for example:
+#   ghostty --window-width=120 --window-height=26 --font-size=16 --window-decoration=false --background-opacity=1
+# Before the first recording, run `claude --model haiku --permission-mode bypassPermissions` once in the sandbox, so its
+# one-time bypass-permissions and folder-trust questions are answered.
+# Start the screen recording, run `docs/demo.sh`, stop the recording when the window closes, then convert it:
+#   ffmpeg -ss 3 -i recording.webm -vf "fps=12,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle" docs/demo.gif
 set -euo pipefail
 
 session=agent-sandbox-demo
 
-screen() { tmux capture-pane -pJ -t "$session:$1"; }
+drive() { tmux -L "$session" "$@"; }
+
+screen() { drive capture-pane -pJ -t "$session:demo"; }
 
 wait_for() {
-    local window="$1" text="$2" seconds="$3" i content
+    local text="$1" seconds="$2" i
     for ((i = 0; i < seconds; i++)); do
-        content="$(screen "$window")"
-        if [[ "$content" == *"$text"* ]]; then return 0; fi
-        if [[ "$content" == *"[exited]"* ]]; then
-            echo "$window exited before showing '$text'; its output:" >&2
-            echo "$content" >&2
-            return 1
-        fi
+        if [[ "$(screen)" == *"$text"* ]]; then return 0; fi
         sleep 1
     done
-    echo "timed out after ${seconds}s waiting for '$text' in $window" >&2
+    echo "timed out after ${seconds}s waiting for '$text'; the screen shows:" >&2
+    screen >&2
     return 1
 }
 
 type_line() {
-    local window="$1" text="$2" i char
+    local text="$1" i char
     for ((i = 0; i < ${#text}; i++)); do
         char="${text:i:1}"
         if [[ "$char" == ";" ]]; then char='\;'; fi
-        tmux send-keys -t "$session:$window" -l -- "$char"
+        drive send-keys -t "$session:demo" -l -- "$char"
         sleep 0.035
     done
-    tmux send-keys -t "$session:$window" Enter
+    drive send-keys -t "$session:demo" Enter
 }
 
 beat() {
-    type_line "$1" "$2"
-    sleep "${3:-2}"
+    type_line "$1"
+    sleep "${2:-2}"
 }
 
-prepare() {
-    tmux kill-session -t "$session" 2>/dev/null || true
-    tmux new-session -d -s "$session" -n host -x 120 -y 26 -c "$PWD"
-    tmux set-option -t "$session" status off
-    tmux new-window -t "$session" -n sandbox -c "$PWD" 'agent-sandbox; echo "[exited]"; sleep 3600'
-    wait_for sandbox "appuser@" 600
-    type_line sandbox "PS1='\$ '"
-    type_line host "PS1='\$ '"
-    sleep 1
-    for window in sandbox host; do
-        tmux send-keys -t "$session:$window" C-l
-        tmux clear-history -t "$session:$window"
-    done
-    sleep 1
-    echo "ready: run '$0 play' in the recording window"
-}
+if tmux has-session -t sandbox 2>/dev/null; then
+    echo "a tmux session named 'sandbox' exists; the demo creates one" >&2
+    exit 1
+fi
 
-play() {
-    tmux has-session -t "$session" 2>/dev/null || {
-        echo "run '$0 prepare' first" >&2
-        exit 1
-    }
-    tmux select-window -t "$session:host"
-    (
-        sleep 2
-        beat host "# the host"
-        beat host "uname -r"
-        tmux select-window -t "$session:sandbox"
-        sleep 1
-        beat sandbox "# a microVM: its own kernel"
-        beat sandbox "uname -r"
-        beat sandbox "# the token is a placeholder; the proxy swaps in the real one"
-        beat sandbox "echo \$GH_TOKEN"
-        beat sandbox "# only allowlisted hosts are reachable"
-        beat sandbox "curl -sS -o /dev/null -w '%{http_code}\n' https://api.github.com"
-        beat sandbox "curl -sS -o /dev/null -w '%{http_code}\n' https://example.com" 3
-        beat sandbox "# a change from a prompt, published as a signed commit" 1
-        type_line sandbox "claude -p --model haiku --permission-mode bypassPermissions 'add a blank line to the README, commit and push-signed'"
-        wait_for sandbox "signed by GitHub" 900
-        sleep 6
-        tmux kill-session -t "$session"
-    ) &
-    exec tmux attach -t "$session"
-}
+drive kill-session -t "$session" 2>/dev/null || true
+drive new-session -d -s "$session" -n demo -x 120 -y 26 -c "$PWD" "env -u TMUX PS1='\$ ' bash --norc -i"
+drive set-option -t "$session" status off
 
-case "${1:-}" in
-prepare) prepare ;;
-play) play ;;
-*)
-    echo "usage: $0 prepare|play" >&2
-    exit 2
-    ;;
-esac
+(
+    sleep 2
+    beat "# on the host, in the project"
+    beat "uname -r"
+    beat "tmux new -s sandbox"
+    beat "agent-sandbox" 1
+    wait_for "appuser@" 300
+    sleep 2
+    beat "# a microVM: its own kernel"
+    beat "uname -r"
+    beat "tmux new -s work"
+    beat "PS1='\$ '" 1
+    beat "# the token is a placeholder; the proxy swaps in the real one"
+    beat "echo \$GH_TOKEN"
+    beat "# only allowlisted hosts are reachable"
+    beat "curl -sS -o /dev/null -w '%{http_code}\n' https://api.github.com"
+    beat "curl -sS -o /dev/null -w '%{http_code}\n' https://example.com" 3
+    beat "# claude works unattended: the network and the mounts are the boundary" 1
+    beat "claude --model haiku --permission-mode bypassPermissions" 12
+    type_line "add a blank line to the README, commit it and publish it with push-signed"
+    wait_for "signed by GitHub" 900
+    sleep 6
+    beat "/exit" 3
+    beat "tmux detach"
+    beat "tmux ls" 3
+    beat "exit" 8
+    beat "exit" 3
+    drive kill-session -t "$session"
+) &
+
+exec tmux -L "$session" attach -t "$session"
