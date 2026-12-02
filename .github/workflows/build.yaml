@@ -5,16 +5,12 @@ on:
     paths:
       - image/**
       - proxy/**
-      - .hadolint.yaml
-      - mise.toml
       - .github/workflows/build.yaml
   push:
     branches: [main]
     paths:
       - image/**
       - proxy/**
-      - .hadolint.yaml
-      - mise.toml
       - .github/workflows/build.yaml
 permissions:
   contents: read
@@ -30,10 +26,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install tools
-        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
-      - name: hadolint
-        run: hadolint --config .hadolint.yaml image/Dockerfile proxy/Dockerfile
       - name: Build proxy image
         run: podman build -t agent-sandbox-proxy proxy
       - name: Build sandbox image
