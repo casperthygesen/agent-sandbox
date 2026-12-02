@@ -48,6 +48,18 @@ build_images() {
         -t agent-sandbox-agent "$root/image"
 }
 
+build_images_quietly() {
+    local log
+    log="$(mktemp)"
+    echo "Preparing the images..."
+    if ! build_images >"$log" 2>&1; then
+        cat "$log" >&2
+        rm -f "$log"
+        return 1
+    fi
+    rm -f "$log"
+}
+
 stop_stack() {
     podman rm -f agent-sandbox-proxy >/dev/null 2>&1 || true
     podman network rm agent-sandbox-internal agent-sandbox-outbound >/dev/null 2>&1 || true
@@ -420,7 +432,7 @@ shell)
     }
     trap cleanup EXIT
     stop_stack
-    build_images
+    build_images_quietly
     start_proxy
     run_agent
     ;;
