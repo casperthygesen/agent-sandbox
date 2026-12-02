@@ -36,6 +36,7 @@ Have Claude implement a feature on a branch of a local checkout, unattended. Set
 
 ```bash
 agent-sandbox          # build if needed, start the proxy, open a shell in the microVM
+agent-sandbox --quiet  # the same, with the image build log shown only if the build fails
 agent-sandbox update   # pull this tool and refresh the images (new Claude Code, newer base image)
 agent-sandbox reset    # delete the tool cache and the sandbox's Claude login
 ```

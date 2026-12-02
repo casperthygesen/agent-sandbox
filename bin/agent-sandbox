@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Open a shell in a libkrun microVM with the current git repository mounted, behind an allowlisting proxy that holds the
 # GitHub token.
-#   agent-sandbox [shell]   build if needed, start the proxy, open a shell
+#   agent-sandbox [shell] [-q|--quiet]   build if needed (quietly with -q), start the proxy, open a shell
 #   agent-sandbox build     build the images
 #   agent-sandbox update    pull this tool and refresh the images (new Claude Code, newer base image)
 #   agent-sandbox prepare   validate the project config and generate the run files, start nothing
@@ -46,6 +46,18 @@ build_images() {
     podman build "$@" -t agent-sandbox-proxy "$root/proxy"
     podman build "$@" --build-arg "HOST_UID=$HOST_UID" --build-arg "HOST_GID=$HOST_GID" --build-arg "REFRESH=$refresh" \
         -t agent-sandbox-agent "$root/image"
+}
+
+build_images_quietly() {
+    local log
+    log="$(mktemp)"
+    echo "Preparing the images..."
+    if ! build_images >"$log" 2>&1; then
+        cat "$log" >&2
+        rm -f "$log"
+        return 1
+    fi
+    rm -f "$log"
 }
 
 stop_stack() {
@@ -330,6 +342,16 @@ generate_run_files() {
 # Sourced by the tests: the functions only.
 [[ "${BASH_SOURCE[0]}" == "$0" ]] || return 0
 
+quiet=0
+args=()
+for arg in "$@"; do
+    case "$arg" in
+    -q | --quiet) quiet=1 ;;
+    *) args+=("$arg") ;;
+    esac
+done
+set -- "${args[@]}"
+
 cmd="${1:-shell}"
 case "$cmd" in
 allow | revoke | allowed | pending)
@@ -420,7 +442,7 @@ shell)
     }
     trap cleanup EXIT
     stop_stack
-    build_images
+    if ((quiet)); then build_images_quietly; else build_images; fi
     start_proxy
     run_agent
     ;;
