@@ -7,7 +7,7 @@ ARG HOST_GID=1000
 
 # hadolint ignore=DL3041
 RUN dnf install -y --setopt=install_weak_deps=False \
-      bash git-core gh jq make ripgrep curl tar gzip unzip which procps-ng tmux openssh-clients util-linux shadow-utils \
+      bash git-core gh jq make ripgrep curl tar gzip unzip which procps-ng ncurses tmux openssh-clients util-linux shadow-utils \
       python3 python3-pip pipx nodejs bubblewrap socat \
  && dnf clean all
 
