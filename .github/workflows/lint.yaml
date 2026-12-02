@@ -21,9 +21,9 @@ jobs:
       - name: Install tools
         uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
       - name: shellcheck
-        run: shellcheck bin/agent-sandbox libexec/github-token image/entrypoint.sh tests/*.sh
+        run: shellcheck bin/agent-sandbox libexec/github-token image/entrypoint.sh docs/demo.sh tests/*.sh
       - name: shfmt
-        run: shfmt -d -i 4 bin/agent-sandbox libexec/github-token image/entrypoint.sh tests/*.sh
+        run: shfmt -d -i 4 bin/agent-sandbox libexec/github-token image/entrypoint.sh docs/demo.sh tests/*.sh
       - name: hadolint
         run: hadolint --config .hadolint.yaml image/Dockerfile proxy/Dockerfile
       - name: yamllint
