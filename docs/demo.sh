@@ -65,7 +65,7 @@ drive set-option -t "$session" status off
     beat "# claude works unattended: the network and the mounts are the boundary" 1
     beat "claude --model haiku --permission-mode bypassPermissions" 12
     type_line "add a blank line to the README, commit it and publish it with push-signed"
-    wait_for "signed by GitHub" 900
+    wait_for "· done" 900
     sleep 6
     beat "/exit" 3
     beat "exit" 8
