@@ -50,7 +50,7 @@ prepare() {
     tmux set-option -t "$session" status off
     tmux new-window -t "$session" -n sandbox -c "$PWD" 'agent-sandbox; echo "[exited]"; sleep 3600'
     wait_for sandbox "appuser@" 600
-    type_line sandbox "code() { curl -sS -m 10 -o /dev/null -w '%{http_code}' \"\$1\"; echo; }; clear"
+    type_line sandbox "code() { curl -sS -m 10 -o /dev/null -w '%{http_code}' \"\$1\"; echo; }; ask() { claude -p --model sonnet --permission-mode bypassPermissions \"\$1\"; }; clear"
     type_line host "PS1='\$ '; clear"
     sleep 1
     echo "ready: run '$0 play' in the recording window"
@@ -76,7 +76,7 @@ play() {
         beat sandbox "code https://api.github.com"
         beat sandbox "code https://example.com" 3
         beat sandbox "# a change from a prompt, published as a signed commit" 1
-        type_line sandbox "claude -p 'add a blank line to the README, commit it, push-signed'"
+        type_line sandbox "ask 'add a blank line to the README, commit it, then run push-signed'"
         wait_for sandbox "signed by GitHub" 900
         sleep 6
         tmux kill-session -t "$session"
