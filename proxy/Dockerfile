@@ -1,6 +1,6 @@
 # iron-proxy: the sandbox's only way out. No public image exists, so the checksum-verified release binary is installed here.
 # The config is generated per run and mounted.
-FROM mirror.gcr.io/library/alpine:3.24
+FROM mirror.gcr.io/library/alpine:3.25
 # renovate: datasource=github-releases depName=paradigmxyz/iron-proxy
 ARG IRON_PROXY_VERSION=0.62.0
 SHELL ["/bin/ash", "-o", "pipefail", "-c"]
