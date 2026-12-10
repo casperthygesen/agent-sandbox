@@ -2,7 +2,7 @@
 # The config is generated per run and mounted.
 FROM mirror.gcr.io/library/alpine:3.25
 # renovate: datasource=github-releases depName=paradigmxyz/iron-proxy
-ARG IRON_PROXY_VERSION=0.62.0
+ARG IRON_PROXY_VERSION=0.64.0
 SHELL ["/bin/ash", "-o", "pipefail", "-c"]
 RUN apk add --no-cache curl ca-certificates \
  && base="https://github.com/paradigmxyz/iron-proxy/releases/download/v${IRON_PROXY_VERSION}" \
